@@ -6,7 +6,7 @@ import { tr, message } from './i18n'
 import { destination, type Host } from './workspace'
 import SecretField from './SecretField.vue'
 
-defineProps<{ groups: string[]; vault: boolean }>()
+defineProps<{ groups: string[]; vault: boolean; temporary?: boolean }>()
 const draft = defineModel<Host>({ required: true })
 const secret = defineModel<string>('secret', { required: true })
 const remember = defineModel<boolean>('remember', { required: true })
@@ -123,7 +123,7 @@ async function refresh() {
         {{ auth === 'password' ? tr('密码') : auth === 'key' ? tr('私钥') : 'SSH Agent' }}
       </button>
     </div>
-    <div class="file-row" v-if="draft.auth === 'key'">
+    <div class="file-row" v-if="draft.auth === 'key' && !temporary">
       <button
         type="button"
         class="choose-file"
@@ -170,7 +170,7 @@ async function refresh() {
     </template>
     <p role="alert" v-if="error">{{ message(error) }}</p>
     <div class="aux">
-      <label class="ks-field"
+      <label v-if="!temporary" class="ks-field"
         >{{ tr('分组')
         }}<select v-model="draft.group">
           <option v-for="g in groups" :key="g" :value="g">{{ g || tr('未分组') }}</option>

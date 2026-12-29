@@ -32,7 +32,7 @@ export type Snapshot = {
   compact: boolean
   vault: boolean
 }
-export type Choice = { token: string; name: string; size: number; dir: boolean }
+export type Choice = { token: string; name: string; size: number; dir: boolean; rejected?: string }
 export type Item = {
   token: string
   name: string
@@ -42,6 +42,12 @@ export type Item = {
 }
 export type Existing = Pick<Entry, 'name' | 'size' | 'dir' | 'modified'>
 export type Flow = {
+  tab?: string
+  stamp?: number
+  copyStamp?: number
+  rejected?: string[]
+  image?: boolean
+  cut?: boolean
   existing: Existing[]
   h: Host
   p: string
@@ -50,6 +56,10 @@ export type Flow = {
   destination?: string
 }
 export type Job = {
+  batch?: string
+  tab?: string
+  image?: boolean
+  copyStamp?: number
   id: string
   host: string
   owner: string

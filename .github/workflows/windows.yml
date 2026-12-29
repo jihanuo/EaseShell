@@ -41,6 +41,9 @@ jobs:
       - run: node tests/profiles.mjs
       - run: node tests/transfer.mjs
       - run: node tests/workbench.mjs
+      - run: node tests/exchange.mjs
+      - run: node tests/desktop-actions.mjs
+      - run: node tests/productivity.mjs
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings
       - run: cargo test --locked --workspace --features custom-protocol
@@ -57,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15-intel]
+        os: [ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -93,8 +96,8 @@ jobs:
       - run: python tests/loopback.py cargo test --locked -p ease-core --test loopback -- --include-ignored --test-threads=1
       - run: python tests/loopback.py cargo test --locked -p ease-core --test edit -- --ignored
       - run: python tests/loopback.py cargo test --locked -p ease-core --test resume --lib -- --ignored
-      - name: Cross-build the macOS application for Apple Silicon
+      - name: Cross-build the macOS application for Intel
         if: runner.os == 'macOS'
         run: |
-          rustup target add aarch64-apple-darwin
-          cargo build --locked -p easeshell --features custom-protocol --target aarch64-apple-darwin
+          rustup target add x86_64-apple-darwin
+          cargo build --locked -p easeshell --features custom-protocol --target x86_64-apple-darwin

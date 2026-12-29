@@ -86,6 +86,7 @@ try {
   assert.equal(await item(1).getAttribute('aria-pressed'), 'false')
   await geometry()
   await item(0).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '更多', exact: true }).hover()
   await page.getByRole('menuitem', { name: '复制到另一栏' }).click()
   assert.equal(await page.getByRole('combobox', { name: '远程目标文件夹' }).inputValue(), '/work/logs')
   await click('复制')

@@ -3,6 +3,24 @@ import { tr, message, countLabel, terminalSize } from './i18n'
 import { computed, ref, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { terminalScheme } from './terminalThemes'
 import { Terminal } from '@xterm/xterm'
+import {
+  logicalLines,
+  picks,
+  commandMarkers,
+  type Integration,
+  type TermAction,
+  type PickToken,
+} from './terminalTools'
+import { pathText, type Formats } from './exchange'
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Columns2,
+  MousePointer2,
+  Eraser,
+  Bell,
+  FolderOpen,
+} from '@lucide/vue'
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import { Channel, invoke } from '@tauri-apps/api/core'
@@ -26,6 +44,8 @@ const props = defineProps<{
   id: string
   tab: string
   visible: boolean
+  nativeExchange?: boolean
+  commandAlert?: boolean
   passive?: boolean
   address: string
   name: string
@@ -34,6 +54,8 @@ const props = defineProps<{
   blocked: boolean
 }>()
 const emit = defineEmits<{
+  request: [action: TermAction, value?: string]
+  integration: [state: Integration]
   directory: [uri: string]
   ended: [message: string]
   locate: [path: string]
@@ -94,7 +116,8 @@ function end(message: string) {
   void invoke('close_terminal', target).catch(() => {})
 }
 function focus() {
-  if (live && props.visible && !props.passive && !props.blocked && !pending.value) term.focus()
+  if (live && props.visible && !props.passive && !props.blocked && !pending.value && !quick.value.length)
+    term.focus()
 }
 function resize() {
   if (!live || !props.visible || !el.value?.clientWidth || !el.value.clientHeight) return
@@ -182,7 +205,114 @@ function accept() {
   pending.value = ''
   if (live && props.visible && ready.value && !props.blocked && text) term.paste(text)
 }
+const quick = ref<PickToken[]>([]),
+  quickIndex = ref(0),
+  quickFilter = ref(''),
+  picker = ref<HTMLElement>()
+const integrated = ref(false),
+  running = ref(false),
+  filePaste = ref(false),
+  selectedPath = ref('')
+const markers = commandMarkers(term, (state) => {
+  integrated.value = state.available
+  running.value = state.running
+  emit('integration', state)
+})
+function rescan() {
+  const buf = term.buffer.active
+  quick.value = picks(logicalLines(buf, buf.viewportY, buf.viewportY + term.rows - 1))
+  quickIndex.value = 0
+  quickFilter.value = ''
+}
+function exitPick() {
+  quick.value = []
+  nextTick(focus)
+}
+function startPick() {
+  if (term.buffer.active.type !== 'normal') return emit('notice', '不支持在全屏程序中快速选取')
+  if (searching.value) hideSearch()
+  rescan()
+  if (!quick.value.length) return emit('notice', '未找到可选取的路径、网址或提交编号')
+  term.blur()
+  nextTick(() => picker.value?.focus())
+}
+async function copyValue(value: string) {
+  try {
+    await navigator.clipboard.writeText(value)
+    if (live && props.visible) emit('notice', '已复制')
+  } catch {
+    emit('notice', '无法访问剪贴板')
+  }
+}
+function chooseToken(token: PickToken, mode: 'copy' | 'download' | 'locate' = 'copy') {
+  if (!token || !props.visible || props.blocked) return
+  exitPick()
+  if (mode === 'copy') void copyValue(token.value)
+  else emit('request', mode, token.value)
+}
+function pickKey(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229 || event.key === 'Tab') return
+  event.preventDefault()
+  if (event.key === 'Escape') return exitPick()
+  if (event.key === 'Enter') return chooseToken(quick.value[quickIndex.value])
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    quickIndex.value =
+      (quickIndex.value + (event.key === 'ArrowUp' ? -1 : 1) + quick.value.length) % quick.value.length
+    nextTick(() => picker.value?.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' }))
+  } else if (!event.ctrlKey && !event.metaKey && !event.altKey && /^[a-z]$/i.test(event.key)) {
+    const prefix = quickFilter.value + event.key.toLowerCase()
+    const item = quick.value.find((x) => x.key === prefix)
+    if (item) return chooseToken(item)
+    quickFilter.value = quick.value.some((x) => x.key.startsWith(prefix)) ? prefix : ''
+  } else quickFilter.value = ''
+}
+function action(type: TermAction) {
+  if (!live || !ready.value || props.blocked || props.passive || !props.visible) return
+  switch (type) {
+    case 'quick':
+      startPick()
+      break
+    case 'clear':
+      term.clear()
+      focus()
+      break
+    case 'search':
+      showSearch()
+      break
+    case 'next':
+    case 'previous':
+      if (!markers.jump(type === 'next' ? 1 : -1)) emit('notice', '输出不完整或已滚出缓冲区')
+      break
+    case 'output': {
+      const value = markers.output()
+      if (!value) emit('notice', '输出不完整或已滚出缓冲区')
+      else void copyValue(value)
+      break
+    }
+    case 'download':
+    case 'locate':
+      emit('request', type, selectedPath.value)
+      break
+    default:
+      emit('request', type)
+  }
+}
+defineExpose({ focus, paste, action })
+async function refreshTypes(open: boolean) {
+  filePaste.value = false
+  if (!open || !props.nativeExchange) return
+  try {
+    const f = await invoke<Formats>('paste_formats')
+    filePaste.value = f.files || f.image || f.remote
+  } catch {
+    /* reading on explicit paste reports an unavailable clipboard */
+  }
+}
 async function readClipboard() {
+  if (props.nativeExchange) {
+    emit('request', 'paste')
+    return
+  }
   const request = ++clipboardRequest
   try {
     const text = await navigator.clipboard.readText()
@@ -194,6 +324,15 @@ async function readClipboard() {
 function onPaste(e: ClipboardEvent) {
   e.preventDefault()
   e.stopPropagation()
+  // Middle-button PRIMARY selection is text only on Linux.
+  if (
+    props.nativeExchange &&
+    (e.clipboardData?.files.length ||
+      e.clipboardData?.types.some((t) => t === 'text/uri-list' || t === 'Files'))
+  ) {
+    emit('request', 'paste')
+    return
+  }
   paste(e.clipboardData?.getData('text/plain') ?? '')
 }
 onMounted(async () => {
@@ -203,10 +342,24 @@ onMounted(async () => {
     emit('directory', uri)
     return true
   })
+  term.parser.registerOscHandler(133, markers.osc)
   term.open(el.value!)
+  term.onScroll(() => {
+    if (quick.value.length) {
+      rescan()
+      if (!quick.value.length) exitPick()
+    }
+  })
+  term.buffer.onBufferChange(() => {
+    if (quick.value.length) exitPick()
+  })
   observer.observe(el.value!)
   resize()
-  term.onSelectionChange(() => (selected.value = term.hasSelection()))
+  term.onSelectionChange(() => {
+    selected.value = term.hasSelection()
+    const s = selected.value ? pathText(term.getSelection()) : ''
+    selectedPath.value = s && (s.includes('/') || /\.[\p{L}\p{N}]{1,15}$/u.test(s)) ? s : ''
+  })
   search.onDidChangeResults(({ resultIndex, resultCount }) => {
     results.value = resultCount ? resultIndex + 1 + ' / ' + resultCount : '无匹配'
   })
@@ -225,6 +378,7 @@ onMounted(async () => {
     if (ready.value) queue.send({ text })
   })
   term.onResize(({ cols, rows }) => {
+    if (quick.value.length) rescan()
     if (ready.value) queue.send({ size: [cols, rows] })
   })
   const cols = term.cols,
@@ -250,6 +404,7 @@ watch(
     if (!props.visible || props.blocked || props.passive) {
       clipboardRequest++
       pending.value = ''
+      quick.value = []
       term.blur()
     } else
       nextTick(() => {
@@ -306,7 +461,7 @@ onBeforeUnmount(() => {
     <slot />
   </div>
   <div class="pty-body">
-    <ContextMenuRoot :modal="false">
+    <ContextMenuRoot :modal="false" @update:open="refreshTypes">
       <ContextMenuTrigger as-child>
         <div
           ref="el"
@@ -318,18 +473,78 @@ onBeforeUnmount(() => {
         ></div>
       </ContextMenuTrigger>
       <ContextMenuPortal>
-        <ContextMenuContent class="ks-pop" :collision-padding="10" @close-auto-focus.prevent>
+        <ContextMenuContent class="ks-pop" :collision-padding="10" @close-auto-focus.prevent="focus">
           <ContextMenuItem :disabled="!selected" @select="copy"><Copy />{{ tr('复制选区') }}</ContextMenuItem>
           <ContextMenuItem :disabled="!ready" @select="readClipboard"
-            ><ClipboardPaste />{{ tr('粘贴') }}</ContextMenuItem
+            ><ClipboardPaste />{{ filePaste ? tr('粘贴文件…') : tr('粘贴') }}</ContextMenuItem
           >
-          <ContextMenuItem v-if="selected" @select="emit('locate', term.getSelection())"
-            ><Search />{{ tr('在文件管理器中显示') }}</ContextMenuItem
+          <ContextMenuItem v-if="selectedPath" @select="action('locate')"
+            ><FolderOpen />{{ tr('在文件中显示') }}</ContextMenuItem
+          >
+          <ContextMenuItem v-if="selectedPath" @select="action('download')"
+            ><ArrowDownToLine />{{ tr('下载到…') }}</ContextMenuItem
+          >
+          <ContextMenuItem :disabled="!ready" @select="action('upload')"
+            ><ArrowUpFromLine />{{ tr('上传到当前目录…') }}</ContextMenuItem
           >
           <ContextMenuItem @select="showSearch"><Search />{{ tr('搜索终端') }}</ContextMenuItem>
+          <ContextMenuItem @select="startPick"><MousePointer2 />{{ tr('快速选取') }}</ContextMenuItem>
+          <ContextMenuItem v-if="integrated" @select="action('output')"
+            ><Copy />{{ tr('复制本段输出') }}</ContextMenuItem
+          >
+          <ContextMenuItem v-if="running" @select="action('alert')"
+            ><Bell />{{ commandAlert ? tr('取消命令提醒') : tr('命令结束时提醒我') }}</ContextMenuItem
+          >
+          <ContextMenuItem :disabled="!ready" @select="action('split')"
+            ><Columns2 />{{ tr('并排打开新终端') }}</ContextMenuItem
+          >
+          <ContextMenuItem @select="action('clear')"><Eraser />{{ tr('清屏') }}</ContextMenuItem>
         </ContextMenuContent>
       </ContextMenuPortal>
     </ContextMenuRoot>
+    <section
+      v-if="quick.length"
+      ref="picker"
+      tabindex="-1"
+      class="quick-pick"
+      :aria-label="tr('快速选取')"
+      @keydown.stop="pickKey"
+      @keyup.stop
+      @focusout="!picker?.contains($event.relatedTarget as Node) && (quick = [])"
+    >
+      <header>
+        <MousePointer2 />{{ tr('快速选取') }}<small>{{ tr('输入标签复制') }}</small
+        ><button class="ico" :aria-label="tr('关闭')" @click="exitPick"><X /></button>
+      </header>
+      <div
+        v-for="(token, i) in quick"
+        :key="token.key"
+        :aria-current="quickIndex === i"
+        :class="{ dim: !token.key.startsWith(quickFilter) }"
+      >
+        <button :title="token.value" @click="chooseToken(token)">
+          <kbd>{{ token.key.toUpperCase() }}</kbd><span>{{ token.value }}</span>
+        </button>
+        <template v-if="token.path">
+          <button
+            class="ico"
+            :aria-label="tr('定位')"
+            :title="tr('定位')"
+            @click="chooseToken(token, 'locate')"
+          >
+            <FolderOpen />
+          </button>
+          <button
+            class="ico"
+            :aria-label="tr('下载到…')"
+            :title="tr('下载到…')"
+            @click="chooseToken(token, 'download')"
+          >
+            <ArrowDownToLine />
+          </button>
+        </template>
+      </div>
+    </section>
     <div
       v-if="searching"
       class="pty-find"
@@ -375,3 +590,62 @@ onBeforeUnmount(() => {
     </DialogPortal>
   </DialogRoot>
 </template>
+<style scoped>
+.quick-pick {
+  position: absolute;
+  z-index: 5;
+  inset: 8px 12px auto auto;
+  width: min(560px, calc(100% - 24px));
+  max-height: calc(100% - 16px);
+  overflow: auto;
+  outline: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface, var(--paper));
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  padding: 5px;
+  font-size: var(--small);
+}
+.quick-pick div,
+.quick-pick header,
+.quick-pick button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.quick-pick header {
+  padding: 4px 7px;
+}
+.quick-pick header small {
+  color: var(--sub);
+  flex: 1;
+}
+.quick-pick div {
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.quick-pick div[aria-current='true'],
+.quick-pick div:hover {
+  background: var(--wash);
+}
+.quick-pick button:first-child {
+  height: 34px;
+  flex: 1;
+  font-family: var(--mono);
+}
+.quick-pick kbd {
+  font: 600 var(--small) var(--mono);
+  color: var(--accent);
+  min-width: 24px;
+}
+.quick-pick span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quick-pick .dim {
+  opacity: 0.45;
+}
+</style>

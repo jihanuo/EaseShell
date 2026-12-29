@@ -8,8 +8,8 @@
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "tauri": "tauri",
-    "check": "prettier --check src tests/workspace.test.mjs tests/terminal.mjs tests/terminal.html tests/files.mjs tests/layout.mjs tests/editor.mjs tests/profiles.mjs tests/transfer.mjs tests/workbench.mjs tests/files.html && node --experimental-strip-types --test tests/workspace.test.mjs",
-    "format": "prettier --write src tests/workspace.test.mjs tests/terminal.mjs tests/terminal.html tests/files.mjs tests/layout.mjs tests/editor.mjs tests/profiles.mjs tests/transfer.mjs tests/workbench.mjs tests/files.html",
+    "check": "prettier --check src tests/workspace.test.mjs tests/terminal.mjs tests/terminal.html tests/files.mjs tests/layout.mjs tests/editor.mjs tests/profiles.mjs tests/transfer.mjs tests/workbench.mjs tests/files.html tests/desktop-fixture.mjs tests/exchange.mjs tests/desktop-actions.mjs tests/productivity.mjs && node --experimental-strip-types --test tests/workspace.test.mjs",
+    "format": "prettier --write src tests/workspace.test.mjs tests/terminal.mjs tests/terminal.html tests/files.mjs tests/layout.mjs tests/editor.mjs tests/profiles.mjs tests/transfer.mjs tests/workbench.mjs tests/files.html tests/desktop-fixture.mjs tests/exchange.mjs tests/desktop-actions.mjs tests/productivity.mjs",
     "test:files": "node tests/files.mjs",
     "test:terminal": "node tests/terminal.mjs"
   },

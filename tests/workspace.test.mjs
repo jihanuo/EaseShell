@@ -1,5 +1,79 @@
 import { shortcut, confirmPaste, preview, decodeFrame, inputQueue } from '../src/terminal.ts'
 import test from 'node:test'
+import {
+  compareLists,
+  safeError,
+  simpleUpload,
+  sameProfile,
+  snippetPreview,
+  pathText,
+  fileText,
+  quotePath,
+  validImage,
+} from '../src/exchange.ts'
+import { picks, logicalLines } from '../src/terminalTools.ts'
+test('desk intake accepts ordinary single files and refuses ambiguous paths', () => {
+  const f = { name: 'one', token: 'a', dir: false }
+  assert.ok(simpleUpload([f], [], false))
+  for (const args of [
+    [[f], [], true],
+    [[f], [f], false],
+    [[f, f], [], false],
+    [[{ ...f, dir: true }], [], false],
+    [[{ ...f, rejected: 'link' }], [], false],
+  ])
+    assert.equal(simpleUpload(...args), false)
+  for (const p of ['//host/files', 'https://example.org/test', 'C:\\local\\name', '../name', '/name\ncmd'])
+    assert.equal(pathText(p), '')
+  assert.equal(fileText('"/srv/有 空格.txt"'), '/srv/有 空格.txt')
+  assert.equal(quotePath("/home/a'b"), "'/home/a'\\''b'")
+  assert.ok(validImage('样本 1.png'))
+  assert.equal(validImage('../image.png'), false)
+  assert.doesNotMatch(safeError('example@host:22 /user/path.txt'), /example|path.txt/)
+})
+test('metadata comparison never implies content equality or changes the lists', () => {
+  const left = ['same', 'time', 'size', 'left'].map((name) => ({ name, regular: true, size: 1, modified: 2 }))
+  const right = [
+    left[0],
+    { ...left[1], modified: 3 },
+    { ...left[2], size: 5 },
+    { name: 'right', regular: true },
+    { name: 'alias' },
+  ]
+  const original = JSON.stringify([left, right])
+  assert.deepEqual(
+    [...compareLists(left, right)],
+    [
+      ['time', '时间不同'],
+      ['size', '大小不同'],
+      ['left', '仅左侧'],
+      ['right', '仅右侧'],
+      ['alias', '未知'],
+    ],
+  )
+  assert.equal(JSON.stringify([left, right]), original)
+  const a = { id: 'a', user: 'u', address: 'example.org', port: 22 }
+  assert.ok(sameProfile(a, a))
+  for (const key of Object.keys(a)) assert.equal(sameProfile(a, { ...a, [key]: 'other' }), false)
+  assert.equal(snippetPreview('echo {{name}} {{name}}', { name: '$&' }), 'echo $& $&')
+})
+test('quick-select merges wrapped rows, preserves hard breaks and deduplicates labels', () => {
+  const rows = ['/work/中', '文.txt', '/work/中文.txt', 'https://example.test deadbeef']
+  const actual = logicalLines(
+    { getLine: (i) => ({ isWrapped: i === 1, translateToString: () => rows[i] }) },
+    0,
+    3,
+  )
+  assert.equal(actual.length, 3)
+  assert.deepEqual(
+    picks(actual).map((x) => [x.value, x.path]),
+    [
+      ['/work/中文.txt', true],
+      ['https://example.test', false],
+      ['deadbeef', false],
+    ],
+  )
+})
 import { terminalDirectory, folderCommand, nextJob, destination, endpoint } from '../src/workspace.ts'
 test('connection addresses accept SSH destinations and reject passwords, paths and options', () => {
   assert.deepEqual(destination('ssh://demo@host.example:2022'), {

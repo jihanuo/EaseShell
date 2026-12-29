@@ -1,4 +1,4 @@
-param([ValidateSet("doctor","dev","build","test","test-large","test-ui","test-m2","test-m3","test-m4","test-m41","test-m42","test-m43","test-m44","test-m45","test-m51","server","stage")][string]$Action="doctor")
+param([ValidateSet("doctor","dev","build","test","test-large","test-ui","test-m2","test-m3","test-m4","test-m41","test-m42","test-m43","test-m44","test-m45","test-m51","test-v02","server","stage")][string]$Action="doctor")
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $extra=@("$HOME\.cargo\bin","$HOME\.local\bin")
@@ -46,6 +46,13 @@ switch($Action){
   Assert-ExitCode
   & .venv\Scripts\python.exe tests/loopback.py cargo test --locked -p easeshell --features custom-protocol -- --include-ignored
   Assert-ExitCode
+ }
+ 'test-v02' {
+  & $PSCommandPath test-m51
+  foreach($suite in @('exchange','desktop-actions','productivity')){
+   node "tests/$suite.mjs"
+   Assert-ExitCode
+  }
  }
  'test-m51' {
   & $PSCommandPath test-m45

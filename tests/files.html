@@ -14,6 +14,14 @@
   const upload = { ...entry, size: 83, token: 'u' }
   const entries = [entry, { ...entry, name: 'logs', dir: true }, { ...entry, name: '.env' }]
   window.historyOfRequests = []
+  window.bindings = []
+  window.released = []
+  window.clipboardStamp = 1
+  window.savedItems = []
+  window.changeClip = (input) => {
+    window.clipboardStamp++
+    window.clip = input
+  }
   window.changes = []
   window.sessionChecks = 0
   window.preferenceWrites = []
@@ -36,9 +44,84 @@
     const { left, top } = document.querySelector('[data-file="logs"]').getBoundingClientRect()
     return emit('ease-drag', [left + 8, top + 8, { Ok: [upload] }])
   }
+  window.nativeDrag = async (el, choices = [upload], type = 'drop') => {
+    const box = el.getBoundingClientRect()
+    const position = [box.x + box.width / 2, box.y + box.height / 2]
+    if (type === 'enter') await emit('ease-enter', choices.length)
+    if (type === 'leave') return emit('ease-leave')
+    return emit('ease-drag', [...position, type === 'drop' ? { Ok: choices } : null])
+  }
   mockIPC(
     async (cmd, a) => {
       switch (cmd) {
+        case 'exchange_capabilities':
+          return {
+            platform: 'windows',
+            pasteLocalFiles: true,
+            dropLocalFiles: true,
+            copyDownloadedFiles: true,
+            copyRemoteWithinSession: true,
+            dragRemoteToOs: true,
+            pasteRemoteIntoOs: false,
+            ...window.caps,
+          }
+        case 'saved_items':
+          return structuredClone(window.savedItems)
+        case 'save_item': {
+          const id = a.item.id || crypto.randomUUID()
+          window.savedItems = [
+            JSON.parse(JSON.stringify({ ...a.item, id })),
+            ...window.savedItems.filter((x) => x.id !== id),
+          ]
+          return id
+        }
+        case 'remove_item':
+          window.savedItems = window.savedItems.filter((x) => x.id !== a.id)
+          return
+        case 'paste_formats':
+          return {
+            files: window.clip ? !!window.clip.files?.length : true,
+            text: !!window.clip?.text,
+            remote: !!window.clip?.remote,
+            image: !!window.clip?.image,
+            stamp: window.clipboardStamp,
+          }
+        case 'inspect_paste': {
+          const data = {
+            files: [],
+            cut: false,
+            rejected: [],
+            stamp: window.clipboardStamp,
+            ...(window.clip ?? { files: [upload] }),
+          }
+          if (window.waitPaste) await new Promise((r) => (window.finishPaste = r))
+          return data
+        }
+        case 'search_remote': {
+          window.lastSearch = a.query
+          window.results = a.page
+          if (window.deferSearch) return new Promise((r) => (window.completeSearch = r))
+          a.page.onmessage([{ dir: a.query.root + '/logs', entry }])
+          return { matches: 1, skipped: 1, unreadable: 2, visited: 3, limited: false, cancelled: false }
+        }
+        case 'stop_search':
+          window.stopped = a.token
+          window.completeSearch?.({ cancelled: true })
+          return
+        case 'copy_remote':
+          window.changeClip({ remote: { items: a.items, dir: a.dir } })
+          return
+        case 'bind_transfers':
+          window.bindings.push(a.requests)
+          return
+        case 'release':
+          window.released.push(a.token)
+          return
+        case 'temporary_host':
+          return { ...a.host, id: 'temp:' + crypto.randomUUID(), revision: 1 }
+        case 'discard_temporary':
+          window.discarded = a.id
+          return
         case 'editor_dirty':
           window.unsaved = a.dirty
           return
@@ -81,7 +164,9 @@
           window.sessionChecks++
           return true
         case 'resolve_remote':
-          return [a.path, '']
+          return a.path.endsWith('.txt')
+            ? [a.path.slice(0, a.path.lastIndexOf('/')) || '/', a.path.split('/').pop()]
+            : [a.path, '']
         case 'workspace':
           return {
             groups: window.fixtureGroups || [],
@@ -154,18 +239,21 @@
           const dir = a.path === '.' ? window.fixtureDir || '/home/demo' : a.path
           return [dir, window.fixtureTree?.[dir] || entries]
         case 'choose':
-          return a.kind === 'download' ? [{ name: 'Downloads', token: 'd' }] : [upload]
+          return a.kind === 'download'
+            ? Array.from({ length: a.count }, (_, i) => ({ name: 'Downloads', token: i ? 'd' + i : 'd' }))
+            : [upload]
         case 'drop_target':
           return Array.from({ length: a.count }, (_, i) => ({ name: 'Desktop', token: 'remote-' + i }))
-        case 'paste_files':
-          return [upload]
         case 'copy_downloads':
+          if (a.expected != null && a.expected !== window.clipboardStamp) throw '剪贴板内容已变化，请重新粘贴'
           window.copied = a.tokens
-          break
+          return a.tokens.length
         case 'conflicts':
           return [entry]
         case 'transfer':
           window.historyOfRequests.push(a.req)
+          if (window.failTokens?.includes(a.req.token)) throw '复制失败 /test/fake-user/log.txt'
+          if (window.autoSuccess) return { name: a.req.name, count: 1, skipped: false }
           if (window.interactiveTransfer) {
             window.progress = a.progress
             return new Promise((res, rej) => {

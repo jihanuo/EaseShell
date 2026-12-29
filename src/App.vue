@@ -1,4 +1,31 @@
 <script setup lang="ts">
+import FileMenu from './FileMenu.vue'
+import RemotePicker from './RemotePicker.vue'
+import UploadDock from './UploadDock.vue'
+import {
+  none,
+  type Capabilities,
+  type Formats,
+  type Dock,
+  type SavedItem,
+  type ClipboardObjects,
+  type SavedTab,
+  type SavedHost,
+  profile,
+  quotePath,
+  snippetNames,
+  snippetPreview,
+  safeError,
+  compareLists,
+  simpleUpload,
+  pathText,
+  fileText,
+  temporary,
+  sameProfile,
+  fromBatch,
+  localCopies,
+} from './exchange'
+import type { TermAPI, TermAction, Integration } from './terminalTools'
 import CommandPalette, { type WorkspaceCommand } from './CommandPalette.vue'
 import RemoteEditor from './RemoteEditor.vue'
 import HostForm from './HostForm.vue'
@@ -31,6 +58,8 @@ import {
   CollapsibleContent,
 } from 'reka-ui'
 import {
+  Star,
+  ClipboardPaste,
   PanelLeft,
   Settings,
   SquareTerminal,
@@ -128,6 +157,13 @@ import {
 } from './workspace'
 type View = Host & ReturnType<typeof folderState>
 type Tab = {
+  pending?: { group: string; index: number; row: SavedTab }
+  title?: string
+  pinned?: boolean
+  running?: boolean
+  alert?: boolean
+  integrated?: boolean
+  attention?: boolean
   ordinal: number
   twin?: string
   rightTerm?: boolean
@@ -355,7 +391,7 @@ function toggleFollow() {
   if (f.follow && !splitTerm.value?.cwd) tell('已开启目录跟随，等待终端报告路径')
 }
 
-const connected = (h: Host) => tabs.value.some((t) => t.h.id === h.id)
+const connected = (h: Host) => tabs.value.some((t) => !t.pending && t.h.id === h.id)
 const offline = reactive(new Set<string>())
 async function checkConnection(h: Host) {
   const alive = await invoke<boolean>('session_alive', { id: h.id })
@@ -378,6 +414,8 @@ async function checkConnection(h: Host) {
 }
 function terminalEnded(t: Tab, message: string) {
   t.cwd = undefined
+  t.running = t.alert = t.integrated = false
+  if (dock.value?.tab === t.id) cancelDock()
   t.ended = message
   void checkConnection(t.h).catch(tell)
 }
@@ -409,6 +447,7 @@ const flow = ref<Flow>(),
 let loaded = false,
   toastTimer = 0
 function tell(s: unknown) {
+  doneJob.value = undefined
   toast.value = String(s)
   clearTimeout(toastTimer)
   toastTimer = window.setTimeout(() => (toast.value = ''), 4500)
@@ -421,7 +460,43 @@ function resetSecret() {
   secret.value = ''
   remember.value = false
 }
+
+const quickHost = computed(() => {
+  const raw = sidebarQuery.value.trim()
+  if (!/^ssh:\/\//i.test(raw) && !raw.includes('@') && !raw.includes(':')) return
+  const parsed = destination(raw)
+  if (parsed && !parsed.address.includes('%'))
+    return { ...fresh(), address: parsed.address, port: parsed.port || 22, user: parsed.user || '' }
+})
+function quickConnect() {
+  if (!quickHost.value || busy.value) return
+  resetSecret()
+  draft.value = { ...quickHost.value }
+  show('temporary')
+}
+function saveTemporary(h: Host) {
+  edit({
+    ...fresh(),
+    name: h.name,
+    address: h.address,
+    user: h.user,
+    port: h.port,
+    auth: h.auth,
+    agentId: h.agentId,
+    agentLabel: h.agentLabel,
+    production: h.production,
+  })
+}
 function matches(g: string) {
+  const q = quickHost.value
+  if (q)
+    return hosts.value.filter(
+      (h) =>
+        h.group === g &&
+        h.address.toLowerCase() === q.address.toLowerCase() &&
+        h.port === q.port &&
+        (!q.user || h.user === q.user),
+    )
   return hosts.value.filter(
     (h) =>
       h.group === g &&
@@ -488,6 +563,323 @@ function sorted(h: View) {
       )
     })
 }
+
+const record = ref<SavedItem>()
+const libraryType = ref<'workspace' | 'all'>('all')
+const recordBody = ref('')
+const useShell = ref<'copy' | 'posix'>('copy')
+const params = ref<Record<string, string>>({})
+const insertPath = ref('')
+let insertTo: Tab | undefined
+let insertEpoch = 0
+let followPlace: SavedItem | undefined
+const workspaces = computed(() => savedItems.value.filter((r) => r.data.kind === 'workspace'))
+const places = computed(() =>
+  savedItems.value.filter((r) => r.data.kind === 'place' && sameProfile(r.data.host, host.value)),
+)
+const libraryList = computed(() => (libraryType.value === 'all' ? savedItems.value : workspaces.value))
+const commandPreview = computed(() =>
+  insertPath.value
+    ? useShell.value === 'posix'
+      ? quotePath(insertPath.value)
+      : insertPath.value
+    : snippetPreview(recordBody.value, params.value),
+)
+const canStore = computed(() => tabs.value.some((t) => !t.pending && !temporary(t.h)))
+const recordTitles = { place: '收藏当前目录', workspace: '保存工作区', snippet: '命令片段' } as const
+function showLibrary(type: 'workspace' | 'all' = 'all') {
+  libraryType.value = type
+  show('library')
+}
+function editRecord(item: SavedItem) {
+  record.value = item
+  recordBody.value = item.data.kind === 'snippet' ? item.data.body : ''
+  show('record')
+  newName.value = item.name
+}
+function savePlace(path: string, both = false) {
+  const h = host.value,
+    f = fileTab.value
+  if (!path || !f || temporary(h) || h.loading || h.error) return
+  editRecord({
+    id: '',
+    name: path.split('/').at(-1) || '/',
+    data: {
+      kind: 'place',
+      host: profile(h),
+      path: both ? f.h.path : path,
+      right: both ? f.right?.path : undefined,
+    },
+  })
+}
+function newSnippet() {
+  editRecord({ id: '', name: '', data: { kind: 'snippet', body: '' } })
+}
+function saveWorkspace() {
+  const source = tabs.value.filter((t) => !t.pending && !temporary(t.h))
+  if (!source.length) return
+  const index = (id?: string) => {
+    const n = source.findIndex((t) => t.id === id)
+    return n < 0 ? undefined : n
+  }
+  const saved = source.map((t): SavedTab => ({
+    host: profile(t.h),
+    files: t.id.startsWith('f'),
+    title: t.title,
+    pinned: !!t.pinned,
+    path: t.h.path || undefined,
+    right: t.dual ? t.right?.path : undefined,
+    side: t.side,
+    pair: index(t.pair),
+    twin: index(t.twin),
+    rightTerm: t.rightTerm,
+  }))
+  editRecord({
+    id: '',
+    name: '',
+    data: { kind: 'workspace', tabs: saved, active: index(active.value) ?? 0, ratio: ratio.value },
+  })
+}
+async function saveRecord() {
+  const item = record.value!
+  if (!newName.value.trim()) throw new Error('请检查名称、主机和保存内容')
+  const data = item.data.kind === 'snippet' ? { kind: 'snippet', body: recordBody.value } : item.data
+  await invoke('save_item', { item: { id: item.id, name: newName.value.trim(), data } })
+  await readLibrary()
+  record.value = undefined
+  tell('已保存')
+}
+async function readLibrary() {
+  savedItems.value = (await invoke<SavedItem[]>('saved_items')) || []
+}
+function removeRecord(item: SavedItem) {
+  record.value = item
+  show('removeRecord')
+}
+function findSaved(h: SavedHost) {
+  return hosts.value.find((v) => sameProfile(v, h))
+}
+function restoreGroup(item: SavedItem) {
+  const data = item.data
+  if (data.kind !== 'workspace') return
+  const group = crypto.randomUUID()
+  const additions = data.tabs.map((row, index): Tab => {
+    const h = findSaved(row.host)
+    const profile = h ?? { ...fresh(), ...row.host, name: endpoint(row.host) }
+    return {
+      id: 'w' + crypto.randomUUID(),
+      h: { ...profile, ...folderState() },
+      ended: '',
+      ready: false,
+      title: row.title || undefined,
+      pinned: row.pinned,
+      ordinal: ++nextOrdinal,
+      pending: { group, index, row },
+    }
+  })
+  tabs.value.push(...additions)
+  active.value = additions[data.active].id
+  setRatio(data.ratio)
+}
+function realize(tab: Tab, h: Host) {
+  const group = tab.pending?.group
+  if (!group) return
+  const list = tabs.value.filter((t) => t.pending?.group === group && sameProfile(t.pending.row.host, h))
+  const byIndex = new Map(list.map((t) => [t.pending!.index, t]))
+  const configs = list.map((t) => t.pending!.row)
+  for (const t of list) {
+    const row = t.pending!.row
+    t.h = { ...h, ...folderState() }
+    t.ended = ''
+    t.pending = undefined
+    t.id = (row.files ? 'f' : 't') + crypto.randomUUID()
+    if (row.files) {
+      void load(t.h, row.path || '.')
+      if (row.right) {
+        t.dual = true
+        t.side = row.side === 1 ? 1 : 0
+        t.right = { ...h, ...folderState() }
+        void load(t.right, row.right)
+      }
+    }
+  }
+  list.forEach((t, i) => {
+    const row = configs[i]
+    if (row.pair != null) t.pair = byIndex.get(row.pair)?.id
+    if (row.twin != null) t.twin = byIndex.get(row.twin)?.id
+    t.rightTerm = !!row.rightTerm
+  })
+  active.value = tab.id
+}
+function connectSaved(tab: Tab) {
+  const h = tab.pending && findSaved(tab.pending.row.host)
+  if (!h) return tell('主机已更改或删除')
+  void open(h, !!tab.pending?.row.files, false, tab)
+}
+async function goPlace(item: SavedItem) {
+  if (item.data.kind !== 'place') return
+  const { host: ref, path, right } = item.data
+  const h = findSaved(ref)
+  if (!h) return tell('主机已更改或删除')
+  if (!connected(h) || offline.has(h.id)) {
+    followPlace = item
+    await open(h, true)
+    return
+  }
+  if (!fileTab.value || host.value.id !== h.id) openTab(h, true, false, true)
+  const f = fileTab.value
+  if (!f) return
+  f.follow = false
+  if (!right) {
+    await load(host.value, path)
+    return
+  }
+  f.pair = undefined
+  f.side = 0
+  f.dual = true
+  f.right ??= { ...h, ...folderState() }
+  await Promise.all([load(f.h, path), load(f.right, right)])
+}
+function activateRecord(item: SavedItem) {
+  if (item.data.kind === 'place') {
+    modal.value = ''
+    void goPlace(item)
+  } else if (item.data.kind === 'workspace') {
+    record.value = item
+    show('restore')
+  } else {
+    const t = splitTerm.value ?? current.value
+    prepareInsert(t?.id.startsWith('t') ? t : undefined, item.data.body)
+  }
+}
+function prepareInsert(tab: Tab | undefined, body: string, path = '') {
+  insertTo = tab?.ready && !tab.ended ? tab : undefined
+  insertEpoch = focusEpoch
+  recordBody.value = body
+  insertPath.value = path
+  useShell.value = 'copy'
+  params.value = Object.fromEntries(snippetNames(body).map((name) => [name, '']))
+  show('insert')
+}
+function insertJob(j: Job) {
+  const tab =
+    tabs.value.find((t) => t.id === j.tab && t.id.startsWith('t')) ??
+    tabs.value.find((t) => t.h.id === j.owner && t.id.startsWith('t') && !t.ended)
+  if (!tab || offline.has(tab.h.id) || tab.h.revision !== j.revision) return tell('请选择终端')
+  if (!visibleTerm(tab)) active.value = tab.id
+  prepareInsert(tab, '', join(j.path, j.actual || j.entries[0].name))
+}
+async function insertCommand() {
+  const value = commandPreview.value
+  if (!value) return
+  if (useShell.value === 'copy') {
+    await navigator.clipboard.writeText(value)
+    tell('已复制')
+    return
+  }
+  const t = insertTo
+  if (!t || !visibleTerm(t) || t.ended || !t.ready || insertEpoch !== focusEpoch || offline.has(t.h.id))
+    throw new Error('连接已变化，请重新选择')
+  const id = t.id
+  modal.value = ''
+  await nextTick()
+  if (t.id === id && visibleTerm(t) && insertEpoch === focusEpoch) terminals.get(id)?.paste(value)
+}
+function itemSummary(item: SavedItem) {
+  const d = item.data
+  if (d.kind === 'place') return endpoint(d.host) + ' · ' + d.path + (d.right ? ' ↔ ' + d.right : '')
+  if (d.kind === 'workspace') return tr('工作区') + ' · ' + countLabel('项', d.tabs.length)
+  return tr('命令片段')
+}
+
+const comparison = ref<{ tab: string; left: number; right: number; diff: Map<string, string> }>()
+const diffOnly = ref(false)
+const difference = computed(() => {
+  const f = fileTab.value,
+    c = comparison.value
+  if (!f?.dual || !f.right || !c || c.tab !== f.id || f.h.request !== c.left || f.right.request !== c.right)
+    return
+  return c.diff
+})
+function compare() {
+  const f = fileTab.value
+  if (!f?.dual || !f.right || views(f).some((v) => !v.path || v.error || v.loading))
+    return tell('请等待目录加载完成')
+  diffOnly.value = false
+  comparison.value = {
+    tab: f.id,
+    left: f.h.request,
+    right: f.right.request,
+    diff: compareLists(f.h.entries, f.right.entries),
+  }
+}
+watch([active, () => fileTab.value?.dual], () => {
+  comparison.value = undefined
+})
+const selectedEntries = (view: View) => view.entries.filter((e) => view.selected.includes(e.name))
+let menuOwner: { view: View; rev: number; selected: string[]; element: HTMLElement | null } | undefined
+function menuClose() {
+  const snapshot = menuOwner
+  menuOwner = undefined
+  requestAnimationFrame(() => {
+    if (!snapshot || snapshot.view !== host.value || !idleForTransfer() || editingPath.value) return
+    const list = lists.get(snapshot.view)
+    const target = snapshot.element?.isConnected ? snapshot.element : list
+    target?.focus({ preventScroll: true })
+  })
+}
+function menuSelect(kind: string) {
+  const before = menuOwner,
+    v = host.value
+  if (
+    !before ||
+    v !== before.view ||
+    before.rev !== v.request ||
+    !v.selected.every((s, i) => s === before.selected[i]) ||
+    v.selected.length !== before.selected.length
+  )
+    return tell('目录已变化，请重新选择')
+  menuAction(kind)
+}
+async function remoteCopy() {
+  const view = host.value
+  if (!view.selected.length || !caps.value.copyRemoteWithinSession || view.error || view.loading) return
+  const items = selectedEntries(view)
+  if (items.some((e) => !e.regular && !e.dir)) return tell('不支持链接和特殊文件')
+  try {
+    await invoke('copy_remote', { id: view.id, dir: view.path, items })
+    tell(tr('在此连接内已复制 {0} 项', items.length))
+  } catch (e) {
+    tell(e)
+  }
+}
+function showOther(path: string) {
+  if (!dual.value) dualPane()
+  const destination = other.value
+  if (!destination) return
+  void load(destination, path)
+}
+function keyboardMenu() {
+  const v = host.value
+  const list = lists.get(v)
+  const row = Array.from(list?.querySelectorAll<HTMLElement>('[data-file]') ?? []).find((el) =>
+    v.selected.includes(el.dataset.file!),
+  )
+  const el = row ?? list
+  if (!el) return
+  el.scrollIntoView({ block: 'nearest' })
+  const rect = el.getBoundingClientRect()
+  el.dispatchEvent(
+    new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+      clientX: rect.left + 32,
+      clientY: rect.top + (row ? rect.height / 2 : 45),
+    }),
+  )
+}
+
 const panels = computed(() => {
   const f = fileTab.value
   if (!f) return []
@@ -495,7 +887,7 @@ const panels = computed(() => {
     const rows = sorted(view)
     return {
       view,
-      rows,
+      rows: difference.value && diffOnly.value ? rows.filter((e) => difference.value?.has(e.name)) : rows,
       counts: rows.filter((e) => e.dir).length,
       segments: view.path.split('/').filter(Boolean),
       selected: view.selected,
@@ -511,6 +903,344 @@ function displayTime(x: { modified?: number | null }) {
 const windowsDesktop = navigator.platform.startsWith('Win')
 const customFrame = windowsDesktop && isTauri()
 const lists = new WeakMap<View, HTMLElement>()
+
+const caps = ref<Capabilities>(none)
+const dock = ref<Dock>()
+const terminals = new Map<string, TermAPI>()
+const dropTerminal = ref('')
+const recent = reactive(new Map<string, string[]>())
+const savedItems = ref<SavedItem[]>([])
+const termDownload = ref<{
+  tab: Tab
+  path: string
+  locate: boolean
+  deep?: boolean
+  view?: View
+  valid: () => boolean
+}>()
+const promptPath = ref('')
+const doneJob = ref<Job>()
+let focusEpoch = 0
+let readingPaste = false
+let validPlan: (() => boolean) | undefined
+let intakeKey = 0
+const mac = navigator.platform.startsWith('Mac')
+function searchBelow() {
+  const tab = fileTab.value,
+    h = host.value
+  if (!tab || !h.path || h.error || h.loading || !idleForTransfer()) return
+  termDownload.value = { tab, path: '', view: h, locate: false, deep: true, valid: stage(h) }
+}
+function closePicker() {
+  const d = termDownload.value
+  termDownload.value = undefined
+  if (d) restoreFocus(d.tab.id)
+}
+async function downloadPick(dir: string, entry: Entry, locate: boolean) {
+  const d = termDownload.value
+  if (!d || busy.value) return
+  if (!d.valid()) {
+    closePicker()
+    return tell('目标已切换，请重新选择')
+  }
+  const h = d.view ?? d.tab.h
+  if (locate) {
+    closePicker()
+    if (d.deep) {
+      await load(h, dir)
+      if (!h.error) await highlight(h, entry.name)
+    } else await fromTerminal(h, join(dir, entry.name))
+    return
+  }
+  busy.value = true
+  try {
+    const choices = await invoke<Choice[]>('choose', { kind: 'download', count: 1 })
+    if (!d.valid() || d !== termDownload.value) {
+      release(choices)
+      closePicker()
+      return tell('目标已切换，请重新选择')
+    }
+    if (!choices.length) return
+    termDownload.value = undefined
+    await preview(h, dir, 'download', choices, [entry], { tab: d.tab.id }, d.valid)
+  } catch (e) {
+    tell(e)
+  } finally {
+    busy.value = false
+  }
+}
+function terminalRef(t: Tab, value: unknown) {
+  if (value) terminals.set(t.id, value as TermAPI)
+  else terminals.delete(t.id)
+}
+function hostById(id: string) {
+  return hosts.value.find((h) => h.id === id) ?? tabs.value.find((t) => t.h.id === id)?.h
+}
+function stage(h: View, term?: Tab) {
+  const initial = active.value,
+    request = h.request,
+    path = h.path,
+    epoch = focusEpoch,
+    cwd = term?.cwd
+  const id = term?.id
+  return () =>
+    epoch === focusEpoch &&
+    active.value === initial &&
+    !offline.has(h.id) &&
+    (term
+      ? term.id === id &&
+        visibleTerm(term) &&
+        term.ready &&
+        !term.ended &&
+        term.cwd === cwd &&
+        tabs.value.includes(term)
+      : host.value === h && h.request === request && h.path === path && !h.loading && !h.error)
+}
+function optionsFor(h: Host) {
+  return Array.from(
+    new Set(
+      [
+        ...tabs.value
+          .filter((t) => t.h.id === h.id && t.id.startsWith('f'))
+          .flatMap((t) => views(t).map((v) => v.path)),
+        ...(recent.get(h.id) ?? []),
+        ...savedItems.value.flatMap(({ data }) =>
+          data.kind === 'place' && sameProfile(data.host, h) ? [data.path, data.right || ''] : [],
+        ),
+        '/',
+      ].filter(Boolean),
+    ),
+  )
+}
+function idleForTransfer() {
+  return (
+    !palette.value &&
+    !importing.value &&
+    !editor.value &&
+    !settingsOpen.value &&
+    !modal.value &&
+    !dock.value &&
+    !termDownload.value &&
+    previewTheme.value === null
+  )
+}
+function restoreFocus(tab?: string) {
+  nextTick(() => {
+    if (!idleForTransfer()) return
+    if (!tab && current.value?.id.startsWith('t')) terminals.get(current.value.id)?.focus()
+    else if (tab && terminals.has(tab)) terminals.get(tab)?.focus()
+    else if (fileTab.value) lists.get(host.value)?.focus({ preventScroll: true })
+  })
+}
+function cancelDock() {
+  const d = dock.value
+  if (!d) return
+  release(d.choices)
+  dock.value = undefined
+  validPlan = undefined
+  restoreFocus(d.tab)
+}
+function pasteInstead() {
+  const d = dock.value
+  if (!d?.text || !validPlan?.()) return cancelDock()
+  cancelDock()
+  nextTick(() => {
+    if (d.terminal) terminals.get(d.tab)?.paste(d.text!)
+    else showPastedPath(d.text!)
+  })
+}
+function showPastedPath(text: string) {
+  const path = fileText(text)
+  if (!path) return tell('请复制文件，或粘贴远程绝对路径')
+  promptPath.value = path
+  show('toPath')
+}
+async function unchanged(stamp?: number) {
+  if (stamp != null && (await invoke<Formats>('paste_formats')).stamp !== stamp)
+    throw new Error('剪贴板内容已变化，请重新粘贴')
+}
+function rejectedItems(choices: Choice[]) {
+  return choices.filter((x) => x.rejected).map((x) => x.name + ' · ' + message(x.rejected))
+}
+async function receiveObjects(
+  h: View,
+  path: string,
+  kind: string,
+  choices: Choice[],
+  guard: () => boolean,
+  term?: Tab,
+  data?: ClipboardObjects,
+) {
+  if (!guard() || !idleForTransfer()) {
+    release(choices)
+    return tell('目标已切换，请重新选择')
+  }
+  const rejected = [...rejectedItems(choices), ...(data?.rejected ?? [])]
+  choices = choices.filter((x) => !!x.token && !x.rejected)
+  if (!choices.length) {
+    if (rejected.length) tell('请先将文件保存到本机，或选择文件上传')
+    return
+  }
+  validPlan = guard
+  if (term || data?.image) {
+    dock.value = {
+      tab: term?.id ?? active.value,
+      h,
+      choices,
+      path,
+      options: optionsFor(h),
+      image: data?.image,
+      text: data?.image ? data.text : undefined,
+      stamp: data?.stamp,
+      cut: data?.cut,
+      rejected,
+      terminal: !!term,
+      title: kind,
+      error: '',
+    }
+    return
+  }
+  await preview(h, path, kind, choices, [], { rejected, stamp: data?.stamp, cut: data?.cut }, guard)
+}
+async function pasteObjects(h: View, term?: Tab, to?: string) {
+  if (readingPaste || busy.value || !idleForTransfer() || offline.has(h.id)) return
+  if (!caps.value.pasteLocalFiles) return tell('请使用文件选择器上传')
+  const valid = stage(h, term),
+    key = ++intakeKey
+  if (!valid()) return
+  readingPaste = true
+  let hold: Choice[] = []
+  try {
+    const data = await invoke<ClipboardObjects>('inspect_paste', { id: h.id })
+    hold = data.files
+    await unchanged(data.stamp)
+    if (!valid() || key !== intakeKey || !idleForTransfer() || busy.value)
+      throw new Error('目标已切换，请重新选择')
+    if (data.remote) {
+      if (term) return tell('请在原连接的文件栏粘贴')
+      if (hasJob(h)) return tell('请先完成传输')
+      const { dir, items } = data.remote
+      const destination = to || h.path
+      const name = items.length === 1 && dir === destination ? tr('副本 - {0}', items[0].name) : items[0].name
+      change.value = {
+        kind: 'duplicate',
+        view: h,
+        dir,
+        items,
+        destination,
+        name,
+        mode: '',
+        sourceStamp: data.stamp,
+        targetPath: h.path,
+      }
+      validPlan = valid
+      show('change')
+    } else if (data.files?.length) {
+      hold = []
+      await receiveObjects(h, term ? term.cwd || '' : to || h.path, 'paste', data.files, valid, term, data)
+    } else if (data.text) {
+      if (term) terminals.get(term.id)?.paste(data.text)
+      else showPastedPath(data.text)
+    } else tell('剪贴板没有可粘贴的内容')
+  } catch (e) {
+    release(hold)
+    tell(e)
+  } finally {
+    readingPaste = false
+  }
+}
+async function confirmDock(path: string, entries: Entry[], skip: boolean) {
+  const d = dock.value
+  if (!d || busy.value) return
+  if (!validPlan?.()) {
+    cancelDock()
+    return tell('目标已切换，请重新选择')
+  }
+  busy.value = true
+  try {
+    const f: Flow = {
+      tab: d.tab,
+      h: d.h,
+      up: true,
+      p: path,
+      items: d.choices,
+      existing: entries,
+      stamp: d.stamp,
+      image: !!d.image,
+    }
+    await commitBatch(f, skip, validPlan)
+    dock.value = undefined
+    validPlan = undefined
+    restoreFocus(d.tab)
+  } catch (e) {
+    if (String(e).includes('已变化') || String(e).includes('切换')) {
+      cancelDock()
+      tell(e)
+    } else d.error = String(e)
+  } finally {
+    busy.value = false
+  }
+}
+async function termRequest(tab: Tab, type: TermAction, value = '') {
+  if (!visibleTerm(tab) || tab.ended || !tab.ready || !idleForTransfer() || busy.value) return
+  if (type === 'paste') return pasteObjects(tab.h, tab)
+  if (type === 'split') return twin.value ? separate(tab) : splitTerminal(tab)
+  if (type === 'alert') {
+    tab.alert = !tab.alert
+    return
+  }
+  if (type === 'upload') {
+    const valid = stage(tab.h, tab)
+    busy.value = true
+    try {
+      const choices = await invoke<Choice[]>('choose', { kind: 'upload', count: 0 })
+      if (choices.length) await receiveObjects(tab.h, tab.cwd || '', 'upload', choices, valid, tab)
+    } catch (e) {
+      tell(e)
+    } finally {
+      busy.value = false
+    }
+    return
+  }
+  if (type === 'download' || type === 'locate') {
+    if (value && !pathText(value)) return tell('路径无效')
+    if (type === 'locate' && fileText(value)) return fromTerminal(tab.h, value)
+    termDownload.value = { tab, path: value, locate: type === 'locate', valid: stage(tab.h, tab) }
+    return
+  }
+  await nextTick()
+  terminals.get(tab.id)?.action(type)
+}
+function termIntegration(tab: Tab, info: Integration) {
+  tab.integrated = info.available
+  tab.running = info.running
+  if (!info.running && tab.alert) {
+    tab.alert = false
+    if (info.finished)
+      alertFinished(tab, info.code == null ? tr('命令已结束') : tr('命令已结束，退出码 {0}', info.code))
+  }
+}
+function alertFinished(tab: Tab | undefined, label: string, batch?: string) {
+  if (tab && !visibleTerm(tab)) tab.attention = true
+  tell(label)
+  showNotification(label, () => {
+    if (tab && tabs.value.includes(tab)) active.value = tab.id
+    if (batch) openBatch(batch)
+  })
+}
+watch(
+  [active, side],
+  () => {
+    ++focusEpoch
+    ++intakeKey
+    if (current.value) current.value.attention = false
+    if (dock.value) cancelDock()
+    termDownload.value = undefined
+    dropTerminal.value = ''
+  },
+  { flush: 'sync' },
+)
+
 function mountedList(view: View, el: unknown) {
   if (el instanceof HTMLElement && lists.get(view) !== el) {
     lists.set(view, el)
@@ -549,7 +1279,12 @@ const menuItems = computed(() => [
   ...(selected.value.length ? [{ label: '下载到…', icon: ArrowDownToLine, action: 'download' }] : []),
   ...(selected.value.length ? [{ label: '复制远程路径', icon: Copy, action: 'copy' }] : []),
   { label: '上传文件…', icon: ArrowUpFromLine, action: 'upload' },
-  ...(windowsDesktop ? [{ label: '粘贴文件上传', icon: Copy, action: 'paste' }] : []),
+  ...(caps.value.pasteLocalFiles ? [{ label: '粘贴', icon: Copy, action: 'paste' }] : []),
+  ...(selected.value.length && caps.value.copyDownloadedFiles
+    ? [{ label: '下载后复制…', icon: ClipboardPaste, action: 'after' }]
+    : []),
+  ...(dual.value ? [{ label: '比较当前目录', icon: ArrowRightLeft, action: 'compare' }] : []),
+  { label: '搜索子目录', icon: Search, action: 'search' },
   { label: '上传文件夹…', icon: FolderUp, action: 'folder' },
   { label: '新建文件', icon: FilePlus, action: 'create' },
   { label: '新建文件夹', icon: FolderPlus, action: 'mkdir' },
@@ -605,6 +1340,7 @@ function context(e: MouseEvent) {
   const row = (e.target as HTMLElement).closest<HTMLElement>('[data-file]')
   if (!row) host.value.selected = []
   else if (!selected.value.includes(row.dataset.file!)) host.value.selected = [row.dataset.file!]
+  menuOwner = { view: host.value, rev: host.value.request, selected: [...selected.value], element: row }
 }
 
 function focusSearch() {
@@ -624,6 +1360,9 @@ function searchKeys(e: KeyboardEvent) {
   if (e.key === 'Enter' && firstResult.value && !e.repeat) {
     e.preventDefault()
     void open(firstResult.value, e.shiftKey)
+  } else if (e.key === 'Enter' && !e.repeat && quickHost.value) {
+    e.preventDefault()
+    quickConnect()
   } else if (e.key === 'Escape' && sidebarQuery.value) {
     e.stopPropagation()
     sidebarQuery.value = ''
@@ -645,7 +1384,54 @@ function switchTab(delta: number, move = false) {
 const commands = computed<WorkspaceCommand[]>(() => {
   const t = current.value
   const actions: WorkspaceCommand[] = []
-  if (t && !offline.has(t.h.id)) {
+  if (canStore.value) actions.push({ title: tr('保存工作区'), icon: Columns2, run: saveWorkspace })
+  if (workspaces.value.length)
+    actions.push({ title: tr('打开工作区'), icon: FolderOpen, run: () => showLibrary('workspace') })
+  actions.push(
+    { title: tr('新建命令片段'), icon: FileCode2, run: newSnippet },
+    { title: tr('管理收藏和片段'), icon: Star, run: () => showLibrary() },
+  )
+  for (const item of savedItems.value) {
+    actions.push({
+      title: item.name,
+      detail: itemSummary(item),
+      icon: item.data.kind === 'place' ? Star : item.data.kind === 'snippet' ? FileCode2 : Columns2,
+      run: () => activateRecord(item),
+    })
+  }
+  if (fileTab.value && host.value.path) {
+    if (!temporary(host.value))
+      actions.push({ title: tr('收藏当前目录'), icon: Star, run: () => savePlace(host.value.path) })
+    if (dual.value) {
+      actions.push({ title: tr('比较当前目录'), icon: ArrowRightLeft, run: compare })
+      if (!temporary(host.value))
+        actions.push({
+          title: tr('保存这组双栏'),
+          icon: Columns2,
+          run: () => savePlace(fileTab.value!.h.path, true),
+        })
+    }
+    const last = recent.get(host.value.id)?.find((p) => p !== host.value.path)
+    if (last) actions.push({ title: tr('上次目录'), detail: last, icon: FolderOpen, run: () => nav(last) })
+  }
+  const term = splitTerm.value ?? (t?.id.startsWith('t') ? t : undefined)
+  if (term?.ready && !term.ended && !offline.has(term.h.id)) {
+    const add = (title: string, type: TermAction, icon = Terminal) =>
+      actions.push({ title, icon, run: () => termRequest(term, type) })
+    add(tr('从当前目录下载…'), 'download', ArrowDownToLine)
+    add(tr('上传到当前目录…'), 'upload', ArrowUpFromLine)
+    add(tr('快速选取'), 'quick', Search)
+    if (term.integrated) {
+      add(tr('上一条命令'), 'previous', ArrowUp)
+      add(tr('下一条命令'), 'next', ArrowDown)
+      add(tr('复制本段输出'), 'output', Copy)
+      if (term.running) add(term.alert ? tr('取消命令提醒') : tr('命令结束时提醒我'), 'alert', Info)
+    }
+  }
+  if (fileTab.value?.h.path) actions.push({ title: tr('搜索子目录'), icon: Search, run: searchBelow })
+  if (t && temporary(t.h))
+    actions.push({ title: tr('保存为主机…'), icon: Plus, run: () => saveTemporary(t.h) })
+  if (t && !t.pending && !offline.has(t.h.id)) {
     if (t.id.startsWith('t')) {
       if (twin.value)
         actions.push({ title: tr('拆分为独立标签'), icon: PanelRightClose, run: () => separate(t) })
@@ -676,8 +1462,8 @@ const commands = computed<WorkspaceCommand[]>(() => {
   for (const tab of tabs.value) {
     const file = tab.id.startsWith('f')
     actions.push({
-      title: tab.h.name + suffix(tab.id, tab.h),
-      detail: tr('切换标签') + ' · ' + (file ? 'SFTP' : 'SSH'),
+      title: tabLabel(tab.id, tab.h),
+      detail: tr('切换标签') + ' · ' + (file ? 'SFTP' : 'SSH') + ' · ' + endpoint(tab.h),
       icon: file ? FolderOpen : Terminal,
       run: () => {
         active.value = tab.id
@@ -771,7 +1557,7 @@ function workspaceKeys(e: KeyboardEvent) {
   if (!e.repeat) perform()
 }
 function hostKeys(e: KeyboardEvent) {
-  if (palette.value) return
+  if (palette.value || dock.value || termDownload.value || (e.defaultPrevented && e.key !== 'Escape')) return
   if (e.key === 'Escape' && outgoing) {
     stopOutbound()
     return
@@ -786,45 +1572,45 @@ function hostKeys(e: KeyboardEvent) {
     e.isComposing
   )
     return
-  if (
-    isFiles.value &&
-    !e.repeat &&
-    !e.ctrlKey &&
-    !e.metaKey &&
-    !e.altKey &&
-    !(e.target instanceof HTMLInputElement) &&
-    !(e.target as Element)?.closest('[role=menu], [role=dialog]')
-  ) {
-    if (e.key === 'F2' && selected.value.length === 1) {
-      e.preventDefault()
-      action('rename')
-      return
-    }
-    if (e.key === 'Delete' && selected.value.length) {
-      e.preventDefault()
-      action('remove')
-      return
-    }
-  }
-  if (isFiles.value && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+
+  const target = e.target as HTMLElement
+  if (e.keyCode === 229 || target?.closest('[role=menu],[role=dialog]')) return
+  const cmd = e.ctrlKey || e.metaKey
+  if (cmd && !e.altKey && e.key.toLowerCase() === 'k') {
     e.preventDefault()
-    action('path')
+    if (!e.repeat) focusSearch()
     return
   }
-  if (isFiles.value && !(e.target instanceof HTMLInputElement) && (e.ctrlKey || e.metaKey)) {
-    const key = e.key.toLowerCase()
-    if (['a', 'f'].includes(key)) e.preventDefault()
-    if (key === 'v' && windowsDesktop && !e.altKey && !e.shiftKey) {
+  if (
+    isFiles.value &&
+    !target?.closest('input,textarea,select,[contenteditable=true],.ks-nav,.ks-titlebar,.ks-terminal-pane')
+  ) {
+    const h = host.value,
+      key = e.key.toLowerCase()
+    const simple = !cmd && !e.altKey && !e.shiftKey
+    let perform: (() => unknown) | undefined
+    if (e.shiftKey && !cmd && !e.altKey && key === 'f10') perform = keyboardMenu
+    else if (simple && key === 'f5') perform = () => action('refresh')
+    else if (simple && key === 'f2' && h.selected.length === 1) perform = () => action('rename')
+    else if (((simple && key === 'delete') || (mac && e.metaKey && key === 'backspace')) && h.selected.length)
+      perform = () => action('remove')
+    else if ((e.altKey || (mac && e.metaKey)) && key === 'arrowup')
+      perform = () => nav(h.path.slice(0, h.path.lastIndexOf('/')) || '/')
+    else if (cmd && !e.altKey) {
+      if (key === 'n' && e.shiftKey) perform = () => action('mkdir')
+      else if (!e.shiftKey) {
+        if (key === 'v' && caps.value.pasteLocalFiles) perform = () => action('paste')
+        if (key === 'c' && h.selected.length) perform = remoteCopy
+        if (key === 'a') perform = () => (h.selected = rows.value.map((x) => x.name))
+        if (key === 'l') perform = () => action('path')
+        if (key === 'f') perform = toggleSearch
+      }
+    }
+    if (perform) {
       e.preventDefault()
-      if (!e.repeat) action('paste')
+      if (!e.repeat && !busy.value) perform()
       return
     }
-    if (key === 'a') host.value.selected = rows.value.map((x) => x.name)
-    if (key === 'f') toggleSearch()
-  }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-    e.preventDefault()
-    focusSearch()
   }
   if (e.key === 'Escape') mobileNav.value = false
 }
@@ -857,6 +1643,8 @@ const change = ref<{
   destination: string
   name: string
   mode: string
+  sourceStamp?: number
+  targetPath?: string
 }>()
 function prepareChange(kind: ChangeKind) {
   const view = host.value
@@ -894,7 +1682,12 @@ function prepareChange(kind: ChangeKind) {
 async function submitChange() {
   const c = change.value!
   const { view, dir, kind, items, name, destination, mode } = c
-  if (host.value !== view || view.path !== dir || hasJob(view)) throw new Error('目录已变化，请重新选择')
+  if (c.sourceStamp != null) {
+    await unchanged(c.sourceStamp)
+    if (!validPlan?.()) throw new Error('目标已切换，请重新选择')
+  }
+  if (host.value !== view || view.path !== (c.targetPath ?? dir) || hasJob(view))
+    throw new Error('目录已变化，请重新选择')
   if (
     (kind === 'create' ||
       kind === 'rename' ||
@@ -910,7 +1703,7 @@ async function submitChange() {
       change: { dir, action: kind === 'duplicate' ? 'copy' : kind, items, name, destination, mode },
     })
   } catch (e) {
-    await load(view, dir)
+    await load(view, c.targetPath ?? dir)
     await refreshPeer(view, destination)
     const reason = String(e)
     throw new Error(
@@ -919,7 +1712,7 @@ async function submitChange() {
         : reason,
     )
   }
-  await load(view, dir)
+  await load(view, c.targetPath ?? dir)
   if (
     !view.error &&
     (kind === 'create' ||
@@ -935,9 +1728,30 @@ function show(kind: string) {
   newName.value = ''
   modal.value = kind
 }
+let returnAfterModal: string | undefined
+function afterModal(event: Event) {
+  if (returnAfterModal === undefined) return
+  event.preventDefault()
+  restoreFocus(returnAfterModal)
+  returnAfterModal = undefined
+}
 function closeModal() {
   if (busy.value) return
+  if (modal.value === 'login' && temporary(draft.value) && !connected(draft.value)) {
+    void invoke('discard_temporary', { id: draft.value.id }).catch(tell)
+  }
+  followPlace = undefined
+  recordBody.value = ''
+  params.value = {}
+  insertPath.value = ''
+  insertTo = undefined
+  const returnTab = flow.value?.tab
+  if (returnTab || modal.value === 'queue') {
+    returnAfterModal = returnTab ?? ''
+    restoreFocus(returnTab)
+  }
   change.value = undefined
+  validPlan = undefined
   if (flow.value) release(flow.value.items)
   flow.value = undefined
   secret.value = ''
@@ -969,6 +1783,7 @@ function restartTab(tab: Tab) {
       f.follow = false
     }
   tab.cwd = undefined
+  tab.running = tab.alert = tab.integrated = false
   tab.id = 't' + crypto.randomUUID()
   tab.ended = ''
   tab.ready = false
@@ -994,6 +1809,7 @@ async function open(
       busy.value = false
     }
     if (alive) {
+      if (retry?.pending) return realize(retry, h)
       if (retry?.id.startsWith('f')) await load(retry.h, retry.h.path || '.')
       else if (retry) restartTab(retry)
       else openTab(h, file, extra)
@@ -1032,6 +1848,33 @@ async function open(
   }
 }
 let nextOrdinal = 0
+const renamingTab = ref('')
+function tabById(id: string) {
+  return tabs.value.find((t) => t.id === id)
+}
+function tabLabel(id: string, h: Host) {
+  return tabById(id)?.title || h.name + suffix(id, h)
+}
+function renameTab(id: string, h: Host) {
+  renamingTab.value = id
+  show('renameTab')
+  newName.value = tabLabel(id, h)
+}
+function togglePin(id: string) {
+  const t = tabById(id)
+  if (t) t.pinned = !t.pinned
+}
+function resetTitle(id: string) {
+  const t = tabById(id)
+  if (t) t.title = undefined
+}
+async function closeOthers(id: string) {
+  if (busy.value || editor.value || !tabById(id)) return
+  active.value = id
+  for (const t of [...tabs.value]) {
+    if (t.id !== id && !t.pinned && !hasJob(t.h)) await closeTabs(t.h, t.id)
+  }
+}
 function suffix(id: string, h: Host) {
   const terms = tabs.value.filter((t) => t.h.id === h.id && t.id.startsWith('t'))
   const i = terms.sort((a, b) => a.ordinal - b.ordinal).findIndex((t) => t.id === id)
@@ -1083,18 +1926,19 @@ function hasJob(h: Host) {
 }
 async function closeTabs(h: Host, id?: string) {
   if (busy.value) return
-  if ((!id || id.startsWith('f')) && hasJob(h)) {
+  if ((!id || id.startsWith('f') || !tabs.value.some((t) => t.h.id === h.id && t.id !== id)) && hasJob(h)) {
     action('queue')
     tell('请等待任务结束或取消传输')
     return
   }
   const remaining = tabs.value.filter((t) => (id ? t.id !== id : t.h.id !== h.id))
   const index = tabs.value.findIndex((t) => t.id === active.value)
-  if (!remaining.some((t) => t.h.id === h.id)) {
+  if (connected(h) && !remaining.some((t) => !t.pending && t.h.id === h.id)) {
     busy.value = true
     try {
       await invoke('disconnect', { id: h.id })
       lastTerm.delete(h.id)
+      recent.delete(h.id)
       offline.delete(h.id)
     } catch (e) {
       tell(e)
@@ -1139,6 +1983,7 @@ function setDirectory(h: View, p: string, items: Entry[], via?: 'past' | 'future
     const el = lists.get(h)
     if (el) el.scrollTop = 0
   }
+  recent.set(h.id, [p, ...(recent.get(h.id) || []).filter((s) => s !== p)].slice(0, 12))
   h.entries = items
   h.selected = h.selected.filter((x) => items.some((e) => e.name === x))
 }
@@ -1189,6 +2034,7 @@ function action(kind: string) {
     return
   }
   if (kind === 'queue') {
+    highlightedBatch.value = ''
     show(kind)
     return
   }
@@ -1215,6 +2061,20 @@ function action(kind: string) {
     tell('请等待目录加载完成')
     return
   }
+  const view = host.value
+  const first = selectedEntries(view)[0]
+  const folder = first?.dir ? join(view.path, first.name) : view.path
+  if (kind === 'open' && first) return openEntry(first)
+  if (kind === 'current') return void copyPath(view.path)
+  if (kind === 'copyName') return void copyPath(view.selected.join('\n'))
+  if (kind === 'relative') return void copyPath(view.selected.map((name) => './' + name).join('\n'))
+  if (kind === 'remote') return void remoteCopy()
+  if (kind === 'after') return void choose('download', false, true)
+  if (kind === 'pasteInto') return void pasteObjects(view, undefined, folder)
+  if (kind === 'other') return showOther(folder)
+  if (kind === 'compare') return compare()
+  if (kind === 'bookmark') return savePlace(folder)
+  if (kind === 'search') return searchBelow()
   if (kind === 'editor') {
     const view = host.value
     if (selected.value.length === 1 && view.entries.some((e) => e.regular && e.name === selected.value[0]))
@@ -1229,7 +2089,7 @@ function action(kind: string) {
   show(kind)
 }
 function release(items: { token: string }[]) {
-  for (const { token } of items) void invoke('release', { token })
+  for (const { token } of items) if (token) void invoke('release', { token })
 }
 async function copyPath(p: string) {
   try {
@@ -1240,10 +2100,24 @@ async function copyPath(p: string) {
   }
 }
 const skipExisting = ref(false)
-async function preview(h: View, p: string, kind: string, choices: Choice[], entries: Entry[] = []) {
+
+async function preview(
+  h: View,
+  p: string,
+  kind: string,
+  choices: Choice[],
+  entries: Entry[] = [],
+  extra: Partial<Flow> = {},
+  guard = stage(h),
+) {
   if (!choices.length) return
-  const originalPath = h.path
   const up = kind !== 'download'
+  const rejected = [...(extra.rejected || []), ...rejectedItems(choices)]
+  choices = choices.filter((c) => !!c.token && !c.rejected)
+  if (!choices.length) {
+    tell('请先将文件保存到本机，或选择文件上传')
+    return
+  }
   if (!up && entries.length !== choices.length) {
     release(choices)
     tell('请缩小选择范围')
@@ -1252,12 +2126,40 @@ async function preview(h: View, p: string, kind: string, choices: Choice[], entr
   const items = choices.map((c, i) => (up ? c : { ...entries[i], token: c.token }))
   busy.value = true
   try {
-    const existing = up
-      ? (await invoke<[string, Entry[]]>('browse', { id: h.id, path: p }))[1]
-      : await invoke<Existing[]>('conflicts', { token: choices[0].token, names: items.map((x) => x.name) })
-    if (modal.value || host.value !== h || h.path !== originalPath) throw new Error('目标已切换，请重新选择')
+    const [actual, existing] = up
+      ? await invoke<[string, Entry[]]>('browse', { id: h.id, path: p })
+      : ([
+          p,
+          await invoke<Existing[]>('conflicts', { token: choices[0].token, names: items.map((x) => x.name) }),
+        ] as const)
+    if (!guard() || modal.value || editor.value || settingsOpen.value || importing.value || palette.value)
+      throw new Error('目标已切换，请重新选择')
+    await unchanged(extra.stamp)
+    if (!guard() || actual !== p) throw new Error('目录已变化，请重新选择')
     skipExisting.value = false
-    flow.value = { existing, h, p, up, items, destination: up ? undefined : choices[0].name }
+    const f: Flow = {
+      existing,
+      h,
+      p,
+      up,
+      items,
+      tab: active.value,
+      destination: up ? undefined : choices[0].name,
+      ...extra,
+      rejected,
+    }
+    if (
+      (kind === 'drop' || kind === 'paste') &&
+      !extra.cut &&
+      !rejected.length &&
+      simpleUpload(choices, existing as Entry[], h.production)
+    ) {
+      await commitBatch(f, false, guard)
+      validPlan = undefined
+      return
+    }
+    flow.value = f
+    validPlan = guard
     show(kind)
   } catch (e) {
     release(choices)
@@ -1285,7 +2187,7 @@ function startOutbound(event: PointerEvent, entry: Entry) {
   ignoreClick = false
   const view = host.value
   if (
-    !windowsDesktop ||
+    !caps.value.dragRemoteToOs ||
     event.pointerType !== 'mouse' ||
     event.button !== 0 ||
     busy.value ||
@@ -1338,35 +2240,36 @@ function finishOutbound(e: PointerEvent) {
   stopOutbound()
   if (download) void choose('download', true)
 }
+
 async function copyLocal(job: Job) {
-  try {
-    await invoke('copy_downloads', { tokens: [job.entries[0].token] })
-    tell('已复制文件，可在资源管理器粘贴')
-  } catch (e) {
-    problem.value = String(e)
-  }
+  await copyBatch([job])
 }
-async function choose(kind: string, external = false) {
-  if (busy.value) return
+async function choose(kind: string, external = false, copyAfter = false) {
+  if (busy.value || !idleForTransfer()) return
   const h = host.value,
     p = h.path,
-    entries = h.entries.filter((x) => h.selected.includes(x.name))
-  if (kind === 'download' && entries.some((e) => !e.dir && !e.regular)) {
-    tell('不支持链接和特殊文件')
-    return
-  }
+    guard = stage(h)
+  if (kind === 'paste') return pasteObjects(h)
+  const all = h.entries.filter((x) => h.selected.includes(x.name))
+  const entries = all.filter((e) => e.dir || e.regular)
+  const rejected =
+    kind === 'download'
+      ? all.filter((e) => !e.dir && !e.regular).map((e) => e.name + ' · ' + tr('不支持链接和特殊文件'))
+      : []
+  if (kind === 'download' && !entries.length) return tell('不支持链接和特殊文件')
   busy.value = true
   try {
-    const choices = await invoke<Choice[]>(
-      external ? 'drop_target' : kind === 'paste' ? 'paste_files' : 'choose',
-      { kind, count: entries.length },
-    )
-    if (modal.value || h !== host.value || h.path !== p) {
+    const copyStamp = copyAfter ? (await invoke<Formats>('paste_formats')).stamp : undefined
+    const choices = await invoke<Choice[]>(external ? 'drop_target' : 'choose', {
+      kind,
+      count: entries.length,
+    })
+    if (!guard() || !idleForTransfer()) {
       release(choices)
       tell('目录已变化，请重新选择')
       return
     }
-    await preview(h, p, kind, choices, entries)
+    await preview(h, p, kind, choices, entries, { copyStamp, rejected }, guard)
   } catch (e) {
     tell(e)
   } finally {
@@ -1374,19 +2277,146 @@ async function choose(kind: string, external = false) {
   }
 }
 const planned = computed(() => (flow.value ? planItems(flow.value, skipExisting.value) : []))
-const failed = computed(() => jobs.value.filter((j) => j.state === '失败'))
+const failed = computed(() => jobs.value.filter((j) => j.state === '失败' && !j.image))
+const hasTerminal = (j: Job) =>
+  tabs.value.some(
+    (t) => t.h.id === j.owner && t.id.startsWith('t') && t.ready && !t.ended && !offline.has(t.h.id),
+  )
+const grouped = computed(() => {
+  const map = new Map<string, Job[]>()
+  for (const j of jobs.value) {
+    const id = j.batch || j.id
+    if (!map.has(id)) map.set(id, [])
+    map.get(id)!.push(j)
+  }
+  return map
+})
+const batchFailures = (job: Job) =>
+  (grouped.value.get(job.batch!) || []).filter((j) => j.state === '失败' && !j.image)
+function batchCopies(job: Job) {
+  const list = grouped.value.get(job.batch!) ?? []
+  return caps.value.copyDownloadedFiles && !job.upload && list.length > 1 && localCopies(list).length > 0
+}
+async function copyError(j: Job) {
+  try {
+    await navigator.clipboard.writeText(safeError(message(j.message)))
+    problem.value = '已复制错误信息'
+  } catch {
+    problem.value = '无法访问剪贴板'
+  }
+}
+function removeJob(j: Job) {
+  if (pending(j)) return
+  release(j.entries)
+  jobs.value = jobs.value.filter((item) => item !== j)
+}
 const summary = computed(() =>
-  ['已完成', '已跳过', '失败', '结果待核对', '已取消']
+  ['已完成', '已跳过', '失败', '部分完成', '结果待核对', '已取消']
     .map((state) => [state, jobs.value.filter((j) => j.state === state).length])
     .filter(([, n]) => n)
     .map(([s, n]) => message(String(s)) + ' ' + n)
     .join(' · '),
 )
-function enqueue() {
-  const f = flow.value!
-  for (const entry of planned.value) {
+
+const notifications = ref(false)
+const watching = reactive(new Set<string>())
+const highlightedBatch = ref('')
+const completedBatches = new Set<string>()
+function openBatch(batch: string) {
+  if (busy.value || (!idleForTransfer() && modal.value !== 'queue')) return
+  highlightedBatch.value = batch
+  show('queue')
+  nextTick(() =>
+    document.querySelector<HTMLElement>('.ks-jobs .batch-focus')?.scrollIntoView({ block: 'nearest' }),
+  )
+}
+async function optIn() {
+  if (notifications.value) {
+    notifications.value = false
+    return
+  }
+  try {
+    if (typeof Notification !== 'undefined' && (await Notification.requestPermission()) === 'granted') {
+      notifications.value = true
+      return
+    }
+  } catch {
+    /* Keep the in-app alert if desktop permissions are unavailable. */
+  }
+  tell('系统通知不可用，保留应用内提醒')
+}
+function showNotification(label: string, click: () => void) {
+  if (!notifications.value || typeof Notification === 'undefined' || Notification.permission !== 'granted')
+    return
+  try {
+    const event = new Notification('EaseShell', { body: label })
+    event.onclick = () => {
+      event.close()
+      window.focus()
+      click()
+    }
+  } catch {
+    notifications.value = false
+  }
+}
+function batchAlert(j: Job) {
+  if (!j.batch) return
+  if (!watching.delete(j.batch)) watching.add(j.batch)
+}
+async function copyBatch(list: Job[], expected?: number) {
+  const tokens = localCopies(list)
+  if (!tokens.length) return tell('没有可复制的下载')
+  try {
+    const n = await invoke<number>('copy_downloads', { tokens, expected })
+    const label = tr('已复制 {0} 项，可在系统文件夹粘贴', n ?? tokens.length)
+    if (modal.value === 'queue') problem.value = label
+    else tell(label)
+  } catch (e) {
+    if (modal.value === 'queue') problem.value = String(e)
+    else tell(e)
+  }
+}
+function finishBatch(j: Job) {
+  const batch = j.batch
+  if (!batch || completedBatches.has(batch)) return
+  const list = fromBatch(jobs.value, batch)
+  if (list.some(pending)) return
+  completedBatches.add(batch)
+  const completed = list.filter((x) => x.state === '已完成').length
+  if (watching.delete(batch)) {
+    const counts = ['已完成', '已跳过', '失败', '部分完成', '已取消', '结果待核对'].flatMap((state) => {
+      const n = list.filter((x) => x.state === state).length
+      return n ? [message(state) + ' ' + n] : []
+    })
+    alertFinished(
+      tabs.value.find((t) => t.id === j.tab),
+      counts.join(' · '),
+      batch,
+    )
+  }
+  if (j.copyStamp != null && completed) void copyBatch(list, j.copyStamp)
+}
+async function commitBatch(f: Flow, skip: boolean, valid: () => boolean) {
+  if (!valid()) throw new Error('目标已切换，请重新选择')
+  const entries = planItems(f, skip)
+  const batch = crypto.randomUUID()
+  const requests = entries
+    .filter((x) => !x.skipped)
+    .map((x) => ({ id: f.h.id, dir: f.p, name: x.name, token: x.token, skip }))
+  await unchanged(f.stamp)
+  if (!valid()) throw new Error('目标已切换，请重新选择')
+  if (requests.length) await invoke('bind_transfers', { id: f.h.id, requests })
+  if (!valid()) {
+    release(f.items)
+    throw new Error('目标已切换，请重新选择')
+  }
+  for (const entry of entries) {
     if (entry.skipped) release([entry])
     jobs.value.push({
+      batch,
+      tab: f.tab || active.value,
+      copyStamp: f.copyStamp,
+      image: f.image,
       id: crypto.randomUUID(),
       host: f.h.user + '@' + f.h.name,
       owner: f.h.id,
@@ -1395,7 +2425,7 @@ function enqueue() {
       path: f.p,
       destination: f.destination,
       entries: [entry],
-      skip: skipExisting.value,
+      skip,
       state: entry.skipped ? '已跳过' : '排队中',
       bytes: 0,
       total: entry.size || 0,
@@ -1404,17 +2434,38 @@ function enqueue() {
       message: '',
     })
   }
+  if (!requests.length) tell('已跳过')
+  else {
+    const label = requests.length === 1 ? requests[0].name : countLabel('项', requests.length)
+    tell(
+      (f.up ? tr('上传') : tr('下载')) +
+        ' ' +
+        label +
+        ' → ' +
+        (f.up ? f.h.name + ' · ' + f.p : f.destination),
+    )
+    doneJob.value = jobs.value.find((j) => j.batch === batch && pending(j))
+  }
+  pump()
+}
+async function enqueue() {
+  const f = flow.value!
+  await commitBatch(f, skipExisting.value, validPlan ?? (() => false))
   flow.value = undefined
-  void pump()
+  validPlan = undefined
+  returnAfterModal = f.tab
+  restoreFocus(f.tab)
 }
 function retry(items: Job[]) {
   problem.value = ''
   for (const j of items) {
-    const h = hosts.value.find((x) => x.id === j.owner)
+    const h = hostById(j.owner)
     if (!h || !canRetry(j, h) || !connected(h) || offline.has(j.owner)) {
       problem.value = '请先重新连接原主机。主机配置变更时需重新选择文件。'
       continue
     }
+    if (j.batch) completedBatches.delete(j.batch)
+    j.copyStamp = undefined
     Object.assign(j, { state: '排队中', message: '', progress: 0, bytes: 0, speed: 0 })
   }
   void pump()
@@ -1447,6 +2498,7 @@ function pump() {
     running.add(j.owner)
     void execute(j).finally(() => {
       running.delete(j.owner)
+      finishBatch(j)
       pump()
     })
   }
@@ -1487,7 +2539,10 @@ async function execute(j: Job) {
     j.count = result.count
     j.progress = 100
     j.state = '已完成'
-    if (!modal.value) tell((j.upload ? tr('上传完成') : tr('下载完成')) + ' · ' + result.name)
+    if (!modal.value) {
+      tell((j.upload ? tr('上传完成') : tr('下载完成')) + ' · ' + result.name)
+      doneJob.value = j
+    }
     const page = tabs.value.find((t) => t.h.id === j.owner && t.id.startsWith('f'))
     if (j.upload && page)
       for (const h of views(page)) {
@@ -1497,8 +2552,14 @@ async function execute(j: Job) {
         }
       }
   } catch (e) {
-    j.message = String(e)
-    j.state = j.message.includes('核对') ? '结果待核对' : j.message.includes('取消') ? '已取消' : '失败'
+    j.message = j.image ? message(String(e)) + ' · ' + tr('请重新粘贴图片') : String(e)
+    j.state = j.message.startsWith('部分完成')
+      ? '部分完成'
+      : j.message.includes('核对')
+        ? '结果待核对'
+        : j.message.includes('取消')
+          ? '已取消'
+          : '失败'
     if (j.state !== '失败') release(j.entries)
     tell(j.message)
   }
@@ -1508,6 +2569,7 @@ async function controlJob(j: Job, action: 'pause' | 'resume' | 'cancel') {
     if (action === 'cancel') {
       release(j.entries)
       j.state = '已取消'
+      finishBatch(j)
     } else if (action === 'pause') j.state = '已挂起'
     else {
       j.state = '排队中'
@@ -1535,7 +2597,7 @@ async function reveal(j: Job) {
   }
 }
 async function locate(j: Job) {
-  const h = hosts.value.find((x) => x.id === j.owner)
+  const h = hostById(j.owner)
   if (!h || !connected(h) || h.revision !== j.revision || offline.has(h.id)) {
     tell('请先连接原主机')
     return
@@ -1618,7 +2680,14 @@ async function fromTerminal(h: Host, p: string) {
   }
 }
 const titles: Record<string, string> = {
+  library: '保存内容',
+  record: '保存',
+  restore: '打开工作区',
+  insert: '插入前预览',
+  removeRecord: '移除此项？',
   host: '添加主机',
+  temporary: '仅连接这一次',
+  renameTab: '重命名标签',
   group: '分组管理',
   deleteGroup: '删除分组',
   login: '连接主机',
@@ -1630,6 +2699,7 @@ const titles: Record<string, string> = {
   folder: '上传文件夹',
   drop: '拖放上传',
   paste: '粘贴文件上传',
+  toPath: '转到路径…',
   download: '下载到本机',
   queue: '传输任务',
   details: '文件属性',
@@ -1638,6 +2708,19 @@ const submitLabel = computed(() => {
   if (busy.value) return tr('处理中…')
   if (change.value) return tr(changeLabels[change.value.kind][1])
   switch (modal.value) {
+    case 'toPath':
+      return tr('转到路径')
+    case 'record':
+      return tr('保存')
+    case 'restore':
+      return tr('打开布局')
+    case 'insert':
+      return useShell.value === 'copy' ? tr('复制') : tr('插入终端')
+    case 'removeRecord':
+      return tr('移除')
+    case 'temporary':
+      return tr('连接')
+    case 'renameTab':
     case 'host':
       return tr('保存')
     case 'group':
@@ -1665,7 +2748,26 @@ async function submit(andConnect = false) {
   const h = draft.value,
     kind = modal.value
   try {
-    if (kind === 'host') {
+    if (kind === 'record') {
+      await saveRecord()
+    } else if (kind === 'removeRecord') {
+      await invoke('remove_item', { id: record.value!.id })
+      await readLibrary()
+      tell('已移除')
+    } else if (kind === 'restore') {
+      restoreGroup(record.value!)
+    } else if (kind === 'insert') {
+      await insertCommand()
+      recordBody.value = ''
+      params.value = {}
+      insertPath.value = ''
+      insertTo = undefined
+    } else if (kind === 'renameTab') {
+      const tab = tabs.value.find((t) => t.id === renamingTab.value)
+      if (!tab || !newName.value.trim() || /[\x00-\x1f\x7f]/.test(newName.value))
+        throw new Error('标签名称不能为空')
+      tab.title = newName.value.trim()
+    } else if (kind === 'host' || kind === 'temporary') {
       const target = destination(h.address)
       if (!target) throw new Error('请填写正确的主机地址和端口')
       h.address = target.address
@@ -1682,6 +2784,13 @@ async function submit(andConnect = false) {
         h.port > 65535
       )
         throw new Error('请填写主机、地址、有效端口和用户名')
+      if (kind === 'temporary') {
+        const temp = await invoke<Host>('temporary_host', { host: { ...h, keyPath: null } })
+        busy.value = false
+        sidebarQuery.value = ''
+        await open(temp, false, false, undefined, { secret: secret.value, remember: false })
+        return
+      }
       const id = await invoke<string>('save_host', {
         host: {
           ...h,
@@ -1729,7 +2838,7 @@ async function submit(andConnect = false) {
       offline.delete(h.id)
       if (warning) tell(warning)
       const retry = tabs.value.find((t) => t.id === replacing && t.h.id === h.id)
-      for (const tab of tabs.value.filter((t) => t.h.id === h.id)) {
+      for (const tab of tabs.value.filter((t) => !t.pending && t.h.id === h.id)) {
         if (tab.id.startsWith('f')) {
           tab.follow = false
           for (const h of views(tab)) {
@@ -1738,8 +2847,14 @@ async function submit(andConnect = false) {
           }
         } else tab.ended ||= '旧连接已结束'
       }
-      if (retry?.id.startsWith('t')) restartTab(retry)
+      if (retry?.pending) realize(retry, h)
+      else if (retry?.id.startsWith('t')) restartTab(retry)
       else openTab(h, wantFiles.value)
+      if (followPlace) {
+        const item = followPlace
+        followPlace = undefined
+        if (item.data.kind === 'place' && sameProfile(item.data.host, h)) await goPlace(item)
+      }
     } else if (kind === 'change') {
       await submitChange()
       change.value = undefined
@@ -1748,8 +2863,10 @@ async function submit(andConnect = false) {
       await invoke('mkdir', { id: target.id, dir: target.path, name: newName.value.trim() })
       await load(target, target.path)
       await refreshPeer(target, target.path)
+    } else if (kind === 'toPath') {
+      await jump(host.value, promptPath.value)
     } else if (flow.value) {
-      enqueue()
+      await enqueue()
     } else if (['reset', 'delete', 'forget'].includes(kind)) {
       await invoke('manage', { id: h.id, action: kind })
       await reload()
@@ -1771,6 +2888,8 @@ watch(active, () => {
   dropPath.value = ''
   focusedHost.value = host.value.id
   editingPath.value = false
+  if (offline.has(host.value.id)) dropTerminal.value = ''
+  if (isFiles.value) nextTick(() => lists.get(host.value)?.focus({ preventScroll: true }))
   if (active.value.startsWith('t')) lastTerm.set(host.value.id, active.value)
   searchShown.value = !!host.value.filter
   nextTick(() => {
@@ -1778,7 +2897,7 @@ watch(active, () => {
   })
 })
 const dragCount = ref(0)
-let incoming: { tab: string; snapshots: Map<View, number> } | undefined
+let incoming: { tab: string; dirs: Map<string, string | undefined>; snapshots: Map<View, number> } | undefined
 watch(
   [splitTerm, () => splitTerm.value?.cwd, () => fileTab.value?.follow, () => host.value.loading, modal, busy],
   (_, __, cleanup) => {
@@ -1828,9 +2947,12 @@ onMounted(async () => {
   window.addEventListener('keydown', hostKeys)
   try {
     await reload()
+    caps.value = (await invoke<Capabilities>('exchange_capabilities').catch(() => none)) || none
+    savedItems.value = (await invoke<SavedItem[]>('saved_items').catch(() => [])) ?? []
     off.push(
       await listen('ease-leave', () => {
         incoming = undefined
+        dropTerminal.value = ''
         dropPath.value = ''
       }),
     )
@@ -1838,6 +2960,7 @@ onMounted(async () => {
       await listen<number>('ease-enter', ({ payload }) => {
         incoming = {
           tab: active.value,
+          dirs: new Map(tabs.value.filter(visibleTerm).map((t) => [t.id, t.cwd])),
           snapshots: new Map(panels.value.map(({ view }) => [view, view.request])),
         }
         dragCount.value = payload
@@ -1846,37 +2969,65 @@ onMounted(async () => {
     off.push(
       await listen<[number, number, { Ok?: Choice[]; Err?: string } | null]>(
         'ease-drag',
+
         ({ payload: [x, y, data] }) => {
           const el = document.elementFromPoint(x, y)
           const pane = el?.closest<HTMLElement>('.ks-file-pane')
-          if (pane && !busy.value && !modal.value) choosePane(Number(pane.dataset.pane))
-          const h = host.value
-          const stale = incoming && (incoming.tab !== active.value || incoming.snapshots.get(h) !== h.request)
+          const termBox = el?.closest<HTMLElement>('[data-terminal]')
+          const t = termBox ? tabs.value.find((t) => t.id === termBox.dataset.terminal) : undefined
+          const start = incoming
           if (data) incoming = undefined
-          if (
-            stale ||
-            palette.value ||
-            settingsOpen.value ||
-            importing.value ||
-            editor.value ||
-            busy.value ||
-            modal.value ||
-            previewTheme.value !== null ||
-            !isFiles.value ||
-            h.loading ||
-            h.error ||
-            !h.path ||
-            !el?.closest('.ks-columnarea')
-          ) {
-            dropPath.value = ''
+          dropTerminal.value = ''
+          dropPath.value = ''
+          const discard = () => {
             if (data?.Ok) release(data.Ok)
+          }
+          if (
+            !idleForTransfer() ||
+            busy.value ||
+            readingPaste ||
+            !el ||
+            el.closest(
+              'input,button:not([data-file]),select,[contenteditable=true],[role=menu],[role=dialog]',
+            ) ||
+            (start && start.tab !== active.value)
+          )
+            return discard()
+          if (t && el.closest('.ks-pty')) {
+            if (
+              !visibleTerm(t) ||
+              t.ended ||
+              !t.ready ||
+              offline.has(t.h.id) ||
+              (start && start.dirs.get(t.id) !== t.cwd)
+            )
+              return discard()
+            if (!data) dropTerminal.value = t.id
+            else if (data.Err) tell(data.Err)
+            else if (data.Ok) {
+              focusPane(t)
+              void receiveObjects(t.h, t.cwd || '', 'drop', data.Ok, stage(t.h, t), t)
+            }
             return
           }
+          if (!pane || !isFiles.value || !el.closest('.ks-columnarea')) return discard()
+          const target = panels.value[Number(pane.dataset.pane)]?.view
+          if (
+            !target ||
+            target.loading ||
+            target.error ||
+            !target.path ||
+            offline.has(target.id) ||
+            (start && start.snapshots.get(target) !== target.request)
+          )
+            return discard()
+          choosePane(Number(pane.dataset.pane))
           const n = el.closest<HTMLElement>('[data-file]')?.dataset.file
-          const p = n && h.entries.some((e) => e.dir && e.name === n) ? join(h.path, n) : h.path
-          dropPath.value = data ? '' : p
+          const p =
+            n && target.entries.some((e) => e.dir && e.name === n) ? join(target.path, n) : target.path
+          if (!data) dropPath.value = p
           if (data?.Err) tell(data.Err)
-          if (data?.Ok) preview(h, p, 'drop', data.Ok)
+          if (data?.Ok) void receiveObjects(target, p, 'drop', data.Ok, stage(target))
         },
       ),
     )
@@ -1928,39 +3079,72 @@ onBeforeUnmount(() => {
         <div class="ks-scroll" ref="tabScroll" @wheel="scrollTabs">
           <div class="ks-strip" ref="tabStrip">
             <TabsList class="ks-tabs" :aria-label="tr('会话标签')">
-              <div
-                class="ks-tab"
-                v-for="{ id, h } in tabs"
-                :key="id"
-                :class="{ chosen: id === active, paired: id === splitTerm?.id || id === twin?.id }"
-                :title="
-                  h.name +
-                  suffix(id, h) +
-                  (id[0] === 'f' ? ' · SFTP' : ' · SSH') +
-                  '  ' +
-                  h.user +
-                  '@' +
-                  h.address
-                "
-                @auxclick.middle.prevent="closeTabs(h, id)"
-              >
-                <TabsTrigger :value="id" class="ks-tab-trigger" @keydown.delete="closeTabs(h, id)">
-                  <component :is="id[0] === 'f' ? FolderOpen : Terminal" />
-                  <span>{{ h.name }}{{ suffix(id, h) }}</span>
-                  <i v-if="id[0] === 'f' && queue.some((j) => j.owner === h.id)" class="ks-live"></i>
-                </TabsTrigger>
-                <button
-                  class="ks-close"
-                  :aria-label="
-                    id[0] === 'f'
-                      ? tr('关闭 {0} 文件', h.name + suffix(id, h))
-                      : tr('关闭 {0} 终端', h.name + suffix(id, h))
-                  "
-                  @click="closeTabs(h, id)"
-                >
-                  <X />
-                </button>
-              </div>
+              <ContextMenuRoot v-for="{ id, h, pinned, attention, title, pending: held } in tabs" :key="id">
+                <ContextMenuTrigger as-child>
+                  <div
+                    class="ks-tab"
+                    :class="{ chosen: id === active, paired: id === splitTerm?.id || id === twin?.id }"
+                    :title="
+                      (h.production ? tr('生产主机 · ') : '') +
+                      (title ? title + ' · ' : '') +
+                      h.name +
+                      suffix(id, h) +
+                      (id[0] === 'f' ? ' · SFTP' : ' · SSH') +
+                      '  ' +
+                      h.user +
+                      '@' +
+                      h.address
+                    "
+                    @auxclick.middle.prevent="closeTabs(h, id)"
+                  >
+                    <TabsTrigger :value="id" class="ks-tab-trigger" @keydown.delete="closeTabs(h, id)">
+                      <component :is="id[0] === 'f' ? FolderOpen : Terminal" />
+                      <Pin v-if="pinned" class="tab-pin" />
+                      <small v-if="held" class="tab-temp">{{ tr('等待连接') }}</small>
+                      <span>{{ tabLabel(id, h) }}</span>
+                      <b v-if="h.production" class="production">PROD</b>
+                      <i v-if="temporary(h)" class="tab-temp">{{ tr('临时') }}</i>
+                      <i v-if="attention" class="ks-live"></i>
+                      <i v-if="id[0] === 'f' && queue.some((j) => j.owner === h.id)" class="ks-live"></i>
+                    </TabsTrigger>
+                    <button
+                      class="ks-close"
+                      :aria-label="
+                        id[0] === 'f'
+                          ? tr('关闭 {0} 文件', h.name + suffix(id, h))
+                          : tr('关闭 {0} 终端', h.name + suffix(id, h))
+                      "
+                      @click="closeTabs(h, id)"
+                    >
+                      <X />
+                    </button>
+                  </div>
+                </ContextMenuTrigger>
+                <ContextMenuPortal>
+                  <ContextMenuContent class="ks-pop" :collision-padding="10">
+                    <ContextMenuItem @select="renameTab(id, h)"
+                      ><Pencil />{{ tr('重命名标签') }}</ContextMenuItem
+                    >
+                    <ContextMenuItem @select="togglePin(id)"
+                      ><component :is="pinned ? PinOff : Pin" />{{
+                        pinned ? tr('取消固定标签') : tr('固定标签')
+                      }}</ContextMenuItem
+                    >
+                    <ContextMenuItem v-if="title" @select="resetTitle(id)"
+                      ><RefreshCw />{{ tr('恢复默认名称') }}</ContextMenuItem
+                    >
+                    <ContextMenuItem v-if="temporary(h)" @select="saveTemporary(h)"
+                      ><Plus />{{ tr('保存为主机…') }}</ContextMenuItem
+                    >
+                    <ContextMenuItem
+                      :disabled="!tabs.some((t) => t.id !== id && !t.pinned && !hasJob(t.h))"
+                      @select="closeOthers(id)"
+                      ><X />{{ tr('关闭其他标签') }}</ContextMenuItem
+                    >
+                    <ContextMenuItem @select="closeTabs(h, id)"><X />{{ tr('关闭标签') }}</ContextMenuItem>
+                  </ContextMenuContent>
+                </ContextMenuPortal>
+              </ContextMenuRoot>
             </TabsList>
           </div>
         </div>
@@ -1976,7 +3160,7 @@ onBeforeUnmount(() => {
                 :class="{ 'active-item': id === active }"
                 @select="active = id"
               >
-                <component :is="id[0] === 'f' ? FolderOpen : Terminal" />{{ h.name }}{{ suffix(id, h) }}
+                <component :is="id[0] === 'f' ? FolderOpen : Terminal" />{{ tabLabel(id, h) }}
               </DropdownMenuItem>
             </DropdownMenuContent></DropdownMenuPortal
           >
@@ -2023,6 +3207,7 @@ onBeforeUnmount(() => {
           ref="sidebarSearch"
           @keydown="searchKeys"
           :placeholder="tr('搜索主机')"
+          :title="tr('输入 user@host:port 临时连接')"
           :aria-label="tr('搜索主机')" /><kbd v-if="!sidebarQuery">Ctrl K</kbd
         ><button v-else :aria-label="tr('清空主机搜索')" @click="sidebarQuery = ''"><X /></button
       ></label>
@@ -2151,7 +3336,12 @@ onBeforeUnmount(() => {
             </CollapsibleContent>
           </CollapsibleRoot>
         </template>
-        <p v-if="sidebarQuery.trim() && !firstResult" class="ks-empty">{{ tr('未找到主机') }}</p>
+        <button v-if="quickHost" class="quick-host" @click="quickConnect">
+          <Plus />{{ tr('仅连接这一次') }}
+        </button>
+        <p v-if="sidebarQuery.trim() && !firstResult && !quickHost" class="ks-empty">
+          {{ tr('未找到主机') }}
+        </p>
         <div v-if="firstResult" class="ks-hints">{{ tr('Enter 终端　Shift+Enter 文件') }}</div>
       </div>
       <div class="ks-bottom">
@@ -2192,7 +3382,12 @@ onBeforeUnmount(() => {
       </div>
     </aside>
 
-    <main class="ks-main" :class="{ divided, dual }" :style="{ '--ratio': ratio + '%' }">
+    <main
+      class="ks-main"
+      style="position: relative"
+      :class="{ divided, dual }"
+      :style="{ '--ratio': ratio + '%' }"
+    >
       <div v-if="!tabs.length" class="start">
         <div v-if="!hosts.length" class="first-run">
           <h2>{{ tr('连接第一台主机') }}</h2>
@@ -2211,9 +3406,31 @@ onBeforeUnmount(() => {
               ><small>{{ h.user }}@{{ h.address }}</small></button
             ><button :title="tr('打开文件')" @click="open(h, true)"><FolderOpen />{{ tr('文件') }}</button>
           </div>
+          <button v-if="workspaces.length" class="launch-action" @click="showLibrary('workspace')">
+            <Columns2 />{{ tr('打开工作区…') }}
+          </button>
           <button class="launch-action" @click="focusSearch">
             <Search />{{ tr('搜索全部主机') }}<kbd>Ctrl K</kbd>
           </button>
+        </div>
+      </div>
+      <div v-if="current?.pending" class="start">
+        <div class="launcher held">
+          <h2>{{ current.title || current.h.name }}</h2>
+          <p>{{ endpoint(current.h) }} · {{ current.pending.row.files ? 'SFTP' : 'SSH' }}</p>
+          <p v-if="current.pending.row.path">
+            {{ current.pending.row.path }}
+            {{ current.pending.row.right ? ' ↔ ' + current.pending.row.right : '' }}
+          </p>
+          <button
+            v-if="findSaved(current.pending.row.host)"
+            class="ks-btn main"
+            :disabled="busy"
+            @click="connectSaved(current)"
+          >
+            {{ tr('连接并恢复') }}
+          </button>
+          <small v-else>{{ tr('主机已更改或删除') }}</small>
         </div>
       </div>
       <div
@@ -2221,11 +3438,20 @@ onBeforeUnmount(() => {
         v-show="visibleTerm(t)"
         :key="t.id"
         class="ks-view ks-terminal-pane"
+        :data-terminal="t.id"
         :class="{ 'twin-right': !!twin && t.rightTerm, 'twin-focused': !!twin && active === t.id }"
         @focusin="focusPane(t)"
         @pointerdown.capture="focusPane(t)"
       >
+        <div v-if="dropTerminal === t.id" class="ks-drop">
+          {{ tr('上传到') }} {{ t.h.user }}@{{ t.h.name }} · {{ t.cwd || tr('选择远程目录') }}
+        </div>
         <TerminalPane
+          :ref="(el) => terminalRef(t, el)"
+          :native-exchange="caps.pasteLocalFiles"
+          :command-alert="t.alert"
+          @request="(type, value) => termRequest(t, type, value)"
+          @integration="termIntegration(t, $event)"
           :tab="t.id"
           :id="t.h.id"
           :visible="visibleTerm(t)"
@@ -2233,7 +3459,16 @@ onBeforeUnmount(() => {
           :dark="mode === 'dark'"
           :scheme-id="visibleTerm(t) && previewTheme ? previewTheme : terminalTheme"
           :passive="twin === t"
-          :blocked="palette || importing || !!editor || settingsOpen || !!modal || previewTheme !== null"
+          :blocked="
+            !!dock ||
+            !!termDownload ||
+            palette ||
+            importing ||
+            !!editor ||
+            settingsOpen ||
+            !!modal ||
+            previewTheme !== null
+          "
           :address="'ssh://' + t.h.user + '@' + t.h.address + ':' + t.h.port"
           @directory="receiveDirectory(t, $event)"
           @locate="fromTerminal(t.h, $event)"
@@ -2381,6 +3616,52 @@ onBeforeUnmount(() => {
             </button>
           </form>
           <nav v-else class="ks-crumbs" :aria-label="tr('当前远程目录')">
+            <DropdownMenuRoot>
+              <DropdownMenuTrigger class="ico" :aria-label="tr('收藏夹')" :title="tr('收藏夹')"
+                ><Star
+              /></DropdownMenuTrigger>
+              <DropdownMenuPortal>
+                <DropdownMenuContent
+                  class="ks-pop places-pop"
+                  align="end"
+                  :side-offset="6"
+                  :collision-padding="8"
+                >
+                  <DropdownMenuItem
+                    v-if="!temporary(host)"
+                    :disabled="!host.path || !!host.error"
+                    @select="savePlace(host.path)"
+                    ><Star />{{ tr('收藏当前目录') }}</DropdownMenuItem
+                  >
+                  <DropdownMenuItem
+                    v-if="dual && !temporary(host)"
+                    :disabled="!fileTab?.right?.path || !!fileTab?.right?.error || !!fileTab?.h.error"
+                    @select="savePlace(fileTab!.h.path, true)"
+                    ><Columns2 />{{ tr('保存这组双栏') }}</DropdownMenuItem
+                  >
+                  <DropdownMenuItem
+                    v-for="item of places"
+                    :key="item.id"
+                    :title="itemSummary(item)"
+                    @select="goPlace(item)"
+                    ><Folder />{{ item.name }}</DropdownMenuItem
+                  >
+                  <template v-if="recent.get(host.id)?.length">
+                    <small>{{ tr('最近访问') }}</small>
+                    <DropdownMenuItem v-for="p in recent.get(host.id)" :key="p" :title="p" @select="nav(p)"
+                      ><FolderOpen /><span>{{ p }}</span></DropdownMenuItem
+                    >
+                    <DropdownMenuItem @select="recent.delete(host.id)">{{
+                      tr('清空最近访问')
+                    }}</DropdownMenuItem>
+                  </template>
+                  <DropdownMenuItem @select="showLibrary()"
+                    ><Ellipsis />{{ tr('管理收藏和片段') }}</DropdownMenuItem
+                  >
+                </DropdownMenuContent>
+              </DropdownMenuPortal>
+            </DropdownMenuRoot>
+
             <div class="ks-crumb-trail">
               <div>
                 <button :title="tr('根目录')" @click="nav('/')"><HardDrive />{{ host.name }}</button>
@@ -2546,77 +3827,89 @@ onBeforeUnmount(() => {
             @keydown.esc="toggleSearch"
           /><button class="ico" :aria-label="tr('关闭搜索')" @click="toggleSearch"><X /></button>
         </div>
+        <div v-if="difference" class="diff-bar" :title="tr('按名称、大小和时间比较，未检查内容')">
+          <span>{{ difference.size ? countLabel('项', difference.size) : tr('未发现元数据差异') }}</span>
+          <label><input type="checkbox" v-model="diffOnly" />{{ tr('仅显示差异') }}</label>
+          <button class="ico" :aria-label="tr('退出比较')" @click="comparison = undefined"><X /></button>
+        </div>
         <div class="ks-columnarea">
-          <ContextMenuRoot>
-            <ContextMenuTrigger as-child>
-              <div
-                class="ks-list"
-                :ref="(el) => mountedList(host, el)"
-                @scroll="host.scroll = ($event.target as HTMLElement).scrollTop"
-                @contextmenu.capture="context"
-                @click.self="host.selected = []"
-              >
-                <div class="ks-columns ks-grid">
-                  <button @click="selectSort('name')">
-                    {{ tr('名称') }}<component v-if="sort === 'name'" :is="asc ? ArrowUp : ArrowDown" />
-                  </button>
-                  <button @click="selectSort('size')">
-                    {{ tr('大小') }}<component v-if="sort === 'size'" :is="asc ? ArrowUp : ArrowDown" />
-                  </button>
-                  <button @click="selectSort('modified')">
-                    {{ tr('修改时间')
-                    }}<component v-if="sort === 'modified'" :is="asc ? ArrowUp : ArrowDown" /></button
-                  ><span>{{ tr('权限') }}</span>
-                </div>
-                <button
-                  class="ks-entry ks-grid"
-                  v-for="entry of rows"
-                  :key="entry.name"
-                  :data-file="entry.name"
-                  :title="windowsDesktop ? tr('拖到桌面或资源管理器文件夹空白处下载') : undefined"
-                  @pointerdown="startOutbound($event, entry)"
-                  @pointermove="moveOutbound"
-                  @pointerup="finishOutbound"
-                  @pointercancel="stopOutbound"
-                  @lostpointercapture="stopOutbound"
-                  @dragstart.prevent
-                  :aria-pressed="selected.includes(entry.name)"
-                  :class="{
-                    delivered: host.highlight === entry.name,
-                    dropinto: i === side && dropPath === join(host.path, entry.name),
-                  }"
-                  @click="pick(entry, $event)"
-                  @dblclick="openEntry(entry)"
-                  @keydown.enter.prevent="openEntry(entry)"
-                >
-                  <span class="ks-filename"
-                    ><component
-                      :is="fileIcon(entry)"
-                      :class="entry.dir ? 'ks-dir' : 'ks-ext-' + entry.name.split('.').pop()"
-                    /><span>{{ entry.name }}</span></span
-                  >
-                  <span>{{ format(entry.dir ? null : entry.size) }}</span><span>{{ displayTime(entry) }}</span
-                  ><span>{{ entry.mode }}</span>
-                </button>
-                <p v-if="host.error || host.loading" class="ks-empty">
-                  {{ message(host.error) || tr('正在读取目录…') }}
-                  <button v-if="host.error" class="ks-btn" @click="open(host, true, false, current)">
-                    {{ tr('重新连接') }}
-                  </button>
-                </p>
-                <p v-else-if="!rows.length" class="ks-empty">
-                  {{ host.filter ? tr('没有匹配的文件') : tr('此文件夹为空，拖入文件或点击上传') }}
-                </p>
-              </div>
-            </ContextMenuTrigger>
-            <ContextMenuPortal
-              ><ContextMenuContent class="ks-pop" :collision-padding="10">
-                <ContextMenuItem v-for="it in menuItems" :key="it.action" @select="menuAction(it.action)"
-                  ><component :is="it.icon" />{{ message(it.label) }}</ContextMenuItem
-                >
-              </ContextMenuContent></ContextMenuPortal
+          <FileMenu
+            :items="selectedEntries(host)"
+            :locked="busy || host.loading || !!host.error"
+            :hidden="host.hidden"
+            :dual="dual"
+            :caps="caps"
+            :temporary="temporary(host)"
+            @select="menuSelect"
+            @close="menuClose"
+          >
+            <div
+              class="ks-list"
+              tabindex="-1"
+              :ref="(el) => mountedList(host, el)"
+              @scroll="host.scroll = ($event.target as HTMLElement).scrollTop"
+              @contextmenu.capture="context"
+              @click.self="host.selected = []"
             >
-          </ContextMenuRoot>
+              <div class="ks-columns ks-grid">
+                <button @click="selectSort('name')">
+                  {{ tr('名称') }}<component v-if="sort === 'name'" :is="asc ? ArrowUp : ArrowDown" />
+                </button>
+                <button @click="selectSort('size')">
+                  {{ tr('大小') }}<component v-if="sort === 'size'" :is="asc ? ArrowUp : ArrowDown" />
+                </button>
+                <button @click="selectSort('modified')">
+                  {{ tr('修改时间')
+                  }}<component v-if="sort === 'modified'" :is="asc ? ArrowUp : ArrowDown" /></button
+                ><span>{{ tr('权限') }}</span>
+              </div>
+              <button
+                class="ks-entry ks-grid"
+                v-for="entry of rows"
+                :key="entry.name"
+                :data-file="entry.name"
+                :title="caps.dragRemoteToOs ? tr('拖到桌面或资源管理器文件夹空白处下载') : undefined"
+                @pointerdown="startOutbound($event, entry)"
+                @pointermove="moveOutbound"
+                @pointerup="finishOutbound"
+                @pointercancel="stopOutbound"
+                @lostpointercapture="stopOutbound"
+                @dragstart.prevent
+                :aria-pressed="selected.includes(entry.name)"
+                :class="{
+                  delivered: host.highlight === entry.name,
+                  dropinto: i === side && dropPath === join(host.path, entry.name),
+                }"
+                @click="pick(entry, $event)"
+                @dblclick="openEntry(entry)"
+                @keydown.enter.prevent="
+                  !$event.isComposing &&
+                  (mac ? ((host.selected = [entry.name]), action('rename')) : openEntry(entry))
+                "
+              >
+                <span class="ks-filename"
+                  ><component
+                    :is="fileIcon(entry)"
+                    :class="entry.dir ? 'ks-dir' : 'ks-ext-' + entry.name.split('.').pop()"
+                  /><span>{{ entry.name }}</span
+                  ><small v-if="difference?.has(entry.name)" class="diff-name">{{
+                    message(difference.get(entry.name))
+                  }}</small></span
+                >
+                <span>{{ format(entry.dir ? null : entry.size) }}</span><span>{{ displayTime(entry) }}</span
+                ><span>{{ entry.mode }}</span>
+              </button>
+              <p v-if="host.error || host.loading" class="ks-empty">
+                {{ message(host.error) || tr('正在读取目录…') }}
+                <button v-if="host.error" class="ks-btn" @click="open(host, true, false, current)">
+                  {{ tr('重新连接') }}
+                </button>
+              </p>
+              <p v-else-if="!rows.length" class="ks-empty">
+                {{ host.filter ? tr('没有匹配的文件') : tr('此文件夹为空，拖入文件或点击上传') }}
+              </p>
+            </div>
+          </FileMenu>
           <div v-if="dropPath && side === i" class="ks-drop">
             {{ dragCount ? tr('上传 {0} 到', countLabel('项', dragCount)) : tr('上传到') }} {{ host.user }}@{{
               host.name
@@ -2659,17 +3952,51 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
+      <UploadDock
+        v-if="dock"
+        :model="dock"
+        :busy="busy"
+        @cancel="cancelDock"
+        @confirm="confirmDock"
+        @text="pasteInstead"
+      />
     </main>
     <div v-if="dragging" role="status" class="ks-toast">
       {{ tr('拖到桌面或文件夹下载 {0}，按 Esc 取消', countLabel('项', dragging)) }}
     </div>
-    <div v-else-if="toast" class="ks-toast" role="status">{{ message(toast) }}</div>
+    <div v-else-if="toast && doneJob && !dock && !modal" class="ks-toast transfer-result" role="status">
+      <span>{{ message(toast) }}</span>
+      <template v-if="doneJob.state === '已完成'">
+        <button @click="doneJob.upload ? locate(doneJob) : reveal(doneJob)">{{ tr('查看文件') }}</button>
+        <button v-if="doneJob.upload" @click="copyPath(join(doneJob.path, doneJob.actual!))">
+          {{ tr('复制远程路径') }}
+        </button>
+        <button v-else-if="caps.copyDownloadedFiles" @click="copyLocal(doneJob)">
+          {{ tr('复制本地文件') }}
+        </button>
+      </template>
+      <button v-if="pending(doneJob)" @click="controlJob(doneJob, 'cancel')">{{ tr('取消传输') }}</button>
+      <button class="ico" :aria-label="tr('关闭')" @click="toast = ''"><X /></button>
+    </div>
+    <div v-else-if="toast && !dock && !modal" class="ks-toast" role="status">{{ message(toast) }}</div>
     <ImportHosts
       v-if="importing"
       :groups="groups"
       :hosts="hosts"
       @close="importing = false"
       @imported="imported"
+    />
+    <RemotePicker
+      v-if="termDownload"
+      :host="termDownload.tab.h"
+      :cwd="termDownload.deep ? termDownload.view?.path : termDownload.tab.cwd"
+      :options="optionsFor(termDownload.tab.h)"
+      :path="termDownload.path"
+      :deep="termDownload.deep"
+      :locate="termDownload.locate"
+      :locked="busy"
+      @pick="downloadPick"
+      @close="closePicker"
     />
     <RemoteEditor
       v-if="editor"
@@ -2686,19 +4013,24 @@ onBeforeUnmount(() => {
           class="ks-modal"
           :class="{ 'm4-transfer': flow || modal === 'queue', 'profile-dialog': modal === 'host' }"
           @open-auto-focus="focusForm"
+          @close-auto-focus="afterModal"
           @interact-outside="($event.target as Element).closest('.ks-titlebar') && $event.preventDefault()"
         >
           <div class="ks-modal-head">
             <DialogTitle>{{
-              change
-                ? tr(changeLabels[change.kind][0])
-                : modal === 'host' && draft.id
-                  ? tr('编辑主机')
-                  : modal === 'group'
-                    ? oldGroup
-                      ? tr('重命名分组')
-                      : tr('新建分组')
-                    : message(titles[modal])
+              modal === 'record' && record
+                ? tr(recordTitles[record.data.kind])
+                : modal === 'library' && libraryType === 'workspace'
+                  ? tr('打开工作区')
+                  : change
+                    ? tr(changeLabels[change.kind][0])
+                    : modal === 'host' && draft.id
+                      ? tr('编辑主机')
+                      : modal === 'group'
+                        ? oldGroup
+                          ? tr('重命名分组')
+                          : tr('新建分组')
+                        : message(titles[modal])
             }}</DialogTitle>
             <DialogClose class="ico" :aria-label="tr('关闭弹窗')"><X /></DialogClose>
           </div>
@@ -2727,6 +4059,103 @@ onBeforeUnmount(() => {
           </button>
           <form @submit.prevent="submit(modal === 'host' && (!draft.id || !!secret))">
             <fieldset :disabled="busy">
+              <template v-if="modal === 'record' && record">
+                <label class="ks-field"
+                  >{{ tr('名称')
+                  }}<input
+                    v-model="newName"
+                    maxlength="100"
+                    required
+                    @focus="($event.target as HTMLInputElement).select()"
+                /></label>
+                <label v-if="record.data.kind === 'snippet'" class="ks-field"
+                  >{{ tr('命令内容')
+                  }}<textarea
+                    v-model="recordBody"
+                    :placeholder="tr('支持 {{name}} 参数，请勿保存密码')"
+                    rows="5"
+                    spellcheck="false"
+                    required
+                    maxlength="16384"
+                  ></textarea>
+                </label>
+                <p v-if="record.data.kind === 'workspace' && tabs.some((t) => temporary(t.h))">
+                  {{ tr('此工作区不含临时连接') }}
+                </p>
+                <p v-if="record.data.kind !== 'snippet'">{{ itemSummary(record) }}</p>
+              </template>
+              <template v-else-if="modal === 'library'">
+                <div class="saved-tools">
+                  <button type="button" class="ks-btn" @click="newSnippet">
+                    <Plus />{{ tr('新建命令片段') }}
+                  </button>
+                  <button type="button" class="ks-btn" :disabled="!canStore" @click="saveWorkspace">
+                    <Plus />{{ tr('保存工作区') }}
+                  </button>
+                </div>
+                <p v-if="!libraryList.length">{{ tr('无保存内容') }}</p>
+                <div v-for="item in libraryList" :key="item.id" class="saved-row">
+                  <button type="button" :title="itemSummary(item)" @click="activateRecord(item)">
+                    <component
+                      :is="
+                        item.data.kind === 'workspace'
+                          ? Columns2
+                          : item.data.kind === 'place'
+                            ? Folder
+                            : Terminal
+                      "
+                    /><span
+                      >{{ item.name }}<small>{{ itemSummary(item) }}</small></span
+                    >
+                  </button>
+                  <button
+                    type="button"
+                    class="ico"
+                    :title="tr('重命名')"
+                    :aria-label="tr('重命名')"
+                    @click="editRecord(item)"
+                  >
+                    <Pencil />
+                  </button>
+                  <button
+                    type="button"
+                    class="ico"
+                    :title="tr('移除')"
+                    :aria-label="tr('移除')"
+                    @click="removeRecord(item)"
+                  >
+                    <Trash2 />
+                  </button>
+                </div>
+              </template>
+              <template v-else-if="modal === 'restore' && record?.data.kind === 'workspace'">
+                <b>{{ record.name }}</b>
+                <p>{{ tr('仅连接后恢复布局，不执行命令') }}</p>
+                <div v-for="(t, i) in record.data.tabs" :key="i" class="saved-row">
+                  <component :is="t.files ? Folder : Terminal" /><span
+                    >{{ t.title || findSaved(t.host)?.name || endpoint(t.host)
+                    }}<small
+                      >{{ endpoint(t.host) }} {{ t.path }} {{ t.right ? ' ↔ ' + t.right : '' }}</small
+                    ></span
+                  >
+                  <small v-if="!findSaved(t.host)">{{ tr('主机已更改或删除') }}</small>
+                </div>
+              </template>
+              <p v-else-if="modal === 'removeRecord'">{{ record?.name }}</p>
+              <template v-else-if="modal === 'insert'">
+                <label v-for="key of snippetNames(recordBody)" :key="key" class="ks-field"
+                  >{{ key }}
+                  <input v-model="params[key]" required autocomplete="off" maxlength="2048" />
+                </label>
+                <label class="ks-field" v-if="insertTo"
+                  >{{ tr('Shell 类型') }} · {{ endpoint(insertTo.h) }}
+                  <select v-model="useShell">
+                    <option value="copy">{{ tr('仅复制') }}</option>
+                    <option value="posix">POSIX · sh / bash / zsh</option>
+                  </select>
+                </label>
+                <pre class="snippet-preview">{{ commandPreview }}</pre>
+              </template>
               <template v-if="change">
                 <ul class="change-targets" v-if="change.items.length">
                   <li v-for="entry in change.items" :key="entry.name">
@@ -2765,12 +4194,21 @@ onBeforeUnmount(() => {
                     @focus="($event.target as HTMLInputElement).select()"
                 /></label>
               </template>
+              <label v-else-if="modal === 'renameTab'" class="ks-field"
+                >{{ tr('标签名称')
+                }}<input
+                  v-model.trim="newName"
+                  maxlength="100"
+                  required
+                  @focus="($event.target as HTMLInputElement).select()"
+              /></label>
               <HostForm
-                v-else-if="modal === 'host'"
+                v-else-if="modal === 'host' || modal === 'temporary'"
+                :temporary="modal === 'temporary'"
                 v-model="draft"
                 v-model:secret="secret"
                 v-model:remember="remember"
-                :vault="vault"
+                :vault="vault && modal !== 'temporary'"
                 :groups="groups"
               />
               <template v-else-if="modal === 'login'">
@@ -2789,7 +4227,7 @@ onBeforeUnmount(() => {
                       :private-key="draft.auth === 'key'"
                       v-model="secret"
                     />
-                    <template v-if="vault">
+                    <template v-if="vault && !temporary(draft)">
                       <label v-if="canUseSaved" class="check"
                         ><input type="checkbox" v-model="saved" @change="resetSecret" />{{
                           tr('使用已保存的登录信息')
@@ -2825,12 +4263,25 @@ onBeforeUnmount(() => {
               <p v-else-if="modal === 'forget'">{{ tr('删除「{0}」保存的密码或私钥口令？', draft.name) }}</p>
 
               <template v-else-if="modal === 'details'"
-                ><div class="ks-destination">{{ join(host.path, selected[0] || '') }}</div>
+                ><div class="ks-destination">
+                  {{ selected.length ? join(host.path, selected[0]) : host.path }}
+                </div>
+                <p v-if="!selected.length">
+                  {{ endpoint(host) }} · {{ countLabel('项', host.entries.length) }} ·
+                  {{ format(host.entries.reduce((n, e) => n + (e.regular && !e.dir ? e.size || 0 : 0), 0)) }}
+                  {{ tr('（不含目录）') }}
+                </p>
                 <p v-for="e in rows.filter((e) => selected.includes(e.name))" :key="e.name">
                   {{ e.mode }} · {{ format(e.dir ? null : e.size) }} · {{ displayTime(e) }}
                 </p></template
               >
+              <p v-if="modal === 'toPath'" dir="ltr">{{ promptPath }}</p>
               <template v-if="flow">
+                <p v-if="flow.cut">{{ tr('仅复制，保留本地原件') }}</p>
+                <p v-if="flow.copyStamp != null">{{ tr('下载完成后复制到系统剪贴板') }}</p>
+                <p v-if="flow.rejected?.length" class="delete-warning">
+                  {{ tr('已排除 {0} 项', flow.rejected.length) }} · {{ flow.rejected.join('、') }}
+                </p>
                 <div class="ks-destination">
                   <b
                     >{{ flow.h.production ? tr('生产主机 · ') : ''
@@ -2880,6 +4331,13 @@ onBeforeUnmount(() => {
                     <option v-for="n in 3" :key="n" :value="n">{{ n }}</option>
                   </select></label
                 >
+                <div class="batch-actions">
+                  <label
+                    ><input type="checkbox" :checked="notifications" @change="optIn" />{{
+                      tr('系统通知')
+                    }}</label
+                  >
+                </div>
                 <div v-if="!jobs.length" class="ks-empty"><Inbox />{{ tr('暂无传输任务') }}</div>
                 <div class="m4-summary" v-if="jobs.length">
                   <b>{{ countLabel('项', jobs.length) }}　{{ summary }}</b>
@@ -2888,94 +4346,201 @@ onBeforeUnmount(() => {
                   </button>
                   <button type="button" class="ks-link" @click="clearDone">{{ tr('清除已结束任务') }}</button>
                 </div>
-                <div class="ks-job" v-for="job in [...jobs].reverse()" :key="job.id">
-                  <b
-                    ><component :is="job.upload ? ArrowUpFromLine : ArrowDownToLine" />{{
-                      job.entries.map((x) => x.name).join(language === 'en' ? ', ' : '、')
-                    }}</b
-                  >
-                  <small>{{ job.upload ? tr('上传至') : tr('下载自') }} {{ job.host }} · {{ job.path }}</small
-                  ><small v-if="job.destination">{{ tr('保存到') }} {{ job.destination }}</small
-                  ><small v-if="pending(job) && job.bytes"
-                    >{{ format(job.bytes) }} / {{ format(job.total) }} · {{ format(job.speed) }}/s
-                    {{ job.entries[0].dir ? tr('（当前文件）') : '' }}</small
-                  ><small v-if="job.actual">{{ job.actual }} · {{ countLabel('文件', job.count ?? 0) }}</small
-                  ><small v-else-if="job.message">{{ message(job.message) }}</small>
-                  <progress
-                    v-if="pending(job)"
-                    max="100"
-                    :value="job.entries[0].dir ? undefined : job.progress"
-                  ></progress>
-                  <div>
-                    <span
-                      ><CircleCheck v-if="job.state === '已完成'" />{{ message(job.state) }}
-                      {{ pending(job) && !job.entries[0].dir ? job.progress + '%' : '' }}</span
+                <ContextMenuRoot v-for="job in [...jobs].reverse()" :key="job.id" :modal="false">
+                  <ContextMenuTrigger as-child>
+                    <div
+                      class="ks-job"
+                      :class="{ 'batch-focus': highlightedBatch === job.batch }"
+                      tabindex="0"
                     >
-                    <button type="button" class="ks-link" v-if="job.state === '失败'" @click="retry([job])">
-                      {{ tr('从头重试') }}
-                    </button>
-                    <button
-                      v-if="windowsDesktop && job.state === '已完成' && !job.upload"
-                      type="button"
-                      class="ks-link"
-                      @click="copyLocal(job)"
-                    >
-                      {{ tr('复制到剪贴板') }}
-                    </button>
-                    <button
-                      type="button"
-                      class="ks-link"
-                      v-if="job.state === '已完成' && !job.upload"
-                      @click="reveal(job)"
-                    >
-                      {{ tr('打开所在文件夹') }}
-                    </button>
-                    <button
-                      type="button"
-                      class="ks-link"
-                      v-if="job.state === '已完成'"
-                      @click="copyPath(join(job.path, job.upload ? job.actual! : job.entries[0].name))"
-                    >
-                      {{ tr('复制远程路径') }}
-                    </button>
-                    <button
-                      type="button"
-                      class="ks-link"
-                      v-if="job.state === '传输中' || job.state === '排队中'"
-                      @click="controlJob(job, 'pause')"
-                    >
-                      {{ tr('暂停') }}
-                    </button>
-                    <button
-                      type="button"
-                      class="ks-link"
-                      v-if="job.state === '已暂停' || job.state === '已挂起'"
-                      @click="controlJob(job, 'resume')"
-                    >
-                      {{ tr('继续') }}
-                    </button>
-                    <button
-                      type="button"
-                      class="ks-link"
-                      v-if="pending(job)"
-                      :disabled="job.state === '正在取消'"
-                      @click="controlJob(job, 'cancel')"
-                    >
-                      {{ tr('取消传输') }}
-                    </button>
-                    <button
-                      type="button"
-                      class="ks-link"
-                      v-else-if="job.state === '已完成'"
-                      @click="locate(job)"
-                    >
-                      {{ tr('定位远程文件') }}
-                    </button>
-                  </div>
-                </div>
+                      <div v-if="job.batch && grouped.get(job.batch)?.at(-1) === job" class="batch-actions">
+                        <button
+                          type="button"
+                          v-if="grouped.get(job.batch)?.some(pending)"
+                          class="ks-link"
+                          @click="batchAlert(job)"
+                        >
+                          {{ watching.has(job.batch) ? tr('取消本批提醒') : tr('本批完成时提醒我') }}
+                        </button>
+                        <button
+                          type="button"
+                          v-if="batchCopies(job)"
+                          class="ks-link"
+                          @click="copyBatch(fromBatch(jobs, job.batch))"
+                        >
+                          {{ tr('复制本批成功项') }}
+                        </button>
+                      </div>
+                      <b
+                        ><component :is="job.upload ? ArrowUpFromLine : ArrowDownToLine" />{{
+                          job.entries.map((x) => x.name).join(language === 'en' ? ', ' : '、')
+                        }}</b
+                      >
+                      <small
+                        >{{ job.upload ? tr('上传至') : tr('下载自') }} {{ job.host }} · {{ job.path }}</small
+                      ><small v-if="job.destination">{{ tr('保存到') }} {{ job.destination }}</small
+                      ><small v-if="pending(job) && job.bytes"
+                        >{{ format(job.bytes) }} / {{ format(job.total) }} · {{ format(job.speed) }}/s
+                        {{ job.entries[0].dir ? tr('（当前文件）') : '' }}</small
+                      ><small v-if="job.actual"
+                        >{{ job.actual }} · {{ countLabel('文件', job.count ?? 0) }}</small
+                      ><small v-else-if="job.message">{{ message(job.message) }}</small>
+                      <progress
+                        v-if="pending(job)"
+                        max="100"
+                        :value="job.entries[0].dir ? undefined : job.progress"
+                      ></progress>
+                      <div>
+                        <span
+                          ><CircleCheck v-if="job.state === '已完成'" />{{ message(job.state) }}
+                          {{ pending(job) && !job.entries[0].dir ? job.progress + '%' : '' }}</span
+                        >
+                        <button
+                          type="button"
+                          class="ks-link"
+                          v-if="job.state === '失败' && !job.image"
+                          @click="retry([job])"
+                        >
+                          {{ tr('从头重试') }}
+                        </button>
+                        <button
+                          v-if="caps.copyDownloadedFiles && job.state === '已完成' && !job.upload"
+                          type="button"
+                          class="ks-link"
+                          @click="copyLocal(job)"
+                        >
+                          {{ tr('复制到剪贴板') }}
+                        </button>
+                        <button
+                          type="button"
+                          class="ks-link"
+                          v-if="job.state === '已完成' && !job.upload"
+                          @click="reveal(job)"
+                        >
+                          {{ tr('打开所在文件夹') }}
+                        </button>
+                        <button
+                          type="button"
+                          class="ks-link"
+                          v-if="job.state === '已完成'"
+                          @click="copyPath(join(job.path, job.upload ? job.actual! : job.entries[0].name))"
+                        >
+                          {{ tr('复制远程路径') }}
+                        </button>
+                        <button
+                          type="button"
+                          class="ks-link"
+                          v-if="job.state === '传输中' || job.state === '排队中'"
+                          @click="controlJob(job, 'pause')"
+                        >
+                          {{ tr('暂停') }}
+                        </button>
+                        <button
+                          type="button"
+                          class="ks-link"
+                          v-if="job.state === '已暂停' || job.state === '已挂起'"
+                          @click="controlJob(job, 'resume')"
+                        >
+                          {{ tr('继续') }}
+                        </button>
+                        <button
+                          type="button"
+                          class="ks-link"
+                          v-if="pending(job)"
+                          :disabled="job.state === '正在取消'"
+                          @click="controlJob(job, 'cancel')"
+                        >
+                          {{ tr('取消传输') }}
+                        </button>
+                        <button
+                          type="button"
+                          class="ks-link"
+                          v-else-if="job.state === '已完成'"
+                          @click="locate(job)"
+                        >
+                          {{ tr('定位远程文件') }}
+                        </button>
+                        <button
+                          type="button"
+                          class="ks-link"
+                          v-if="job.state === '已完成' && job.upload && hasTerminal(job)"
+                          @click="insertJob(job)"
+                        >
+                          {{ tr('插入路径…') }}
+                        </button>
+                      </div>
+                    </div>
+                  </ContextMenuTrigger>
+                  <ContextMenuPortal>
+                    <ContextMenuContent class="ks-pop" :collision-padding="10">
+                      <template v-if="job.state === '已完成'">
+                        <ContextMenuItem v-if="!job.upload" @select="reveal(job)"
+                          ><FolderOpen />{{
+                            mac
+                              ? tr('在 Finder 中显示')
+                              : windowsDesktop
+                                ? tr('在资源管理器中显示')
+                                : tr('在文件管理器中显示')
+                          }}</ContextMenuItem
+                        >
+                        <ContextMenuItem @select="locate(job)"
+                          ><Folder />{{ tr('定位远端') }}</ContextMenuItem
+                        >
+                        <ContextMenuItem
+                          v-if="!job.upload && caps.copyDownloadedFiles"
+                          @select="copyLocal(job)"
+                          ><Files />{{ tr('复制本地文件') }}</ContextMenuItem
+                        >
+                        <ContextMenuItem
+                          @select="copyPath(join(job.path, job.upload ? job.actual! : job.entries[0].name))"
+                          ><Copy />{{ tr('复制远程路径') }}</ContextMenuItem
+                        >
+                        <ContextMenuItem v-if="job.upload && hasTerminal(job)" @select="insertJob(job)"
+                          ><Terminal />{{ tr('插入路径…') }}</ContextMenuItem
+                        >
+                      </template>
+                      <ContextMenuItem
+                        v-if="job.state === '传输中' || job.state === '排队中'"
+                        @select="controlJob(job, 'pause')"
+                        >{{ tr('暂停') }}</ContextMenuItem
+                      >
+                      <ContextMenuItem
+                        v-if="job.state === '已暂停' || job.state === '已挂起'"
+                        @select="controlJob(job, 'resume')"
+                        >{{ tr('继续') }}</ContextMenuItem
+                      >
+                      <ContextMenuItem v-if="pending(job)" @select="batchAlert(job)">{{
+                        watching.has(job.batch!) ? tr('取消本批提醒') : tr('本批完成时提醒我')
+                      }}</ContextMenuItem>
+                      <ContextMenuItem
+                        v-if="pending(job)"
+                        :disabled="job.state === '正在取消'"
+                        @select="controlJob(job, 'cancel')"
+                        ><X />{{ tr('取消传输') }}</ContextMenuItem
+                      >
+                      <ContextMenuItem v-if="job.state === '失败' && !job.image" @select="retry([job])"
+                        ><RefreshCw />{{ tr('从头重试') }}</ContextMenuItem
+                      >
+                      <ContextMenuItem v-if="job.message" @select="copyError(job)"
+                        ><Copy />{{ tr('复制错误信息') }}</ContextMenuItem
+                      >
+                      <ContextMenuItem v-if="batchCopies(job)" @select="copyBatch(fromBatch(jobs, job.batch))"
+                        ><Files />{{ tr('复制本批成功项') }}</ContextMenuItem
+                      >
+                      <ContextMenuItem v-if="batchFailures(job).length" @select="retry(batchFailures(job))"
+                        ><RefreshCw />{{ tr('本批重试失败项') }}</ContextMenuItem
+                      >
+                      <ContextMenuItem
+                        v-if="!pending(job) && job.state !== '已完成' && !job.message"
+                        @select="removeJob(job)"
+                        >{{ tr('移除') }}</ContextMenuItem
+                      >
+                    </ContextMenuContent>
+                  </ContextMenuPortal>
+                </ContextMenuRoot>
               </div>
               <p v-if="problem" role="alert">{{ message(problem) }}</p>
-              <footer v-if="!['queue', 'details'].includes(modal) && (modal !== 'login' || pin)">
+              <footer v-if="!['queue', 'details', 'library'].includes(modal) && (modal !== 'login' || pin)">
                 <DialogClose type="button" class="ks-btn">{{ tr('取消') }}</DialogClose>
                 <button
                   v-if="modal !== 'host' || !secret"
