@@ -74,7 +74,7 @@ function Assert-LocalTransfer($source,$folder) {
  $dest=Join-Path $folder (Split-Path -Leaf $source)
  for($i=0; $i -lt 60 -and !(Test-Path -LiteralPath $dest); $i++){Start-Sleep -Milliseconds 250}
  if(!(Test-Path -LiteralPath $dest)){throw 'No transferred file'}
- if((Get-FileHash -LiteralPath $dest).Hash -ne (Get-FileHash -LiteralPath $source).Hash){throw 'Content differs'}
+ if([Convert]::ToBase64String([IO.File]::ReadAllBytes($dest)) -cne [Convert]::ToBase64String([IO.File]::ReadAllBytes($source))){throw 'Content differs'}
 }
 try {
  $root=Wait-EaseTestWindow $app

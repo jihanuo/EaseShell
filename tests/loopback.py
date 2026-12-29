@@ -3,7 +3,8 @@ import asyncio, asyncssh, secrets, tempfile, sys, hashlib, stat
 from pathlib import Path
 
 async def main():
-    password = secrets.token_urlsafe(20)
+    # AVD input uses a virtual keyboard. Avoid layout dependent shift keys.
+    password = secrets.token_hex(16)
     host_key = asyncssh.generate_private_key("ssh-ed25519")
     test_key = asyncssh.generate_private_key("ssh-ed25519")
     class Server(asyncssh.SSHServer):

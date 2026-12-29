@@ -109,6 +109,7 @@ def verify_sftp():
                 return [int(v) for v in re.findall(r'\d+', n.get('bounds'))]
     x, y, r, b = wait_for(prompt)
     adb('shell', 'input', 'tap', str((x+r)//2), str((y+b)//2))
+    wait_for(lambda: any(n.get('focused') == 'true' and n.get('password') == 'true' for n in nodes()))
     pw = os.environ['EASE_PASSWORD']
     assert re.fullmatch('[A-Za-z0-9_-]+', pw)
     # Do not echo the generated fixture value, even on subprocess failure.
@@ -116,6 +117,10 @@ def verify_sftp():
         adb('shell', 'input', 'text', pw)
     except subprocess.SubprocessError:
         raise RuntimeError('Failed to enter loopback test input') from None
+    time.sleep(1)
+    for n in nodes():
+        if n.get('password') == 'true' and n.get('class') == 'android.widget.EditText':
+            print('Synthetic password field length', len(n.get('text', '')), 'of', len(pw))
     if 'mInputShown=true' in adb('shell', 'dumpsys', 'input_method'):
         back()
     tap('信任并连接', 'Trust and connect')
