@@ -6,11 +6,11 @@ import { tr, message } from './i18n'
 import { destination, type Host } from './workspace'
 import SecretField from './SecretField.vue'
 
-defineProps<{ groups: string[]; vault: boolean; temporary?: boolean }>()
+const props = defineProps<{ groups: string[]; vault: boolean; temporary?: boolean; android?: boolean }>()
 const draft = defineModel<Host>({ required: true })
 const secret = defineModel<string>('secret', { required: true })
 const remember = defineModel<boolean>('remember', { required: true })
-const methods = ['password', 'key', 'agent'] as const
+const methods = props.android ? (['password', 'key'] as const) : (['password', 'key', 'agent'] as const)
 const loading = ref(false)
 const error = ref('')
 const keys = ref<[string, string][]>(
@@ -123,7 +123,8 @@ async function refresh() {
         {{ auth === 'password' ? tr('密码') : auth === 'key' ? tr('私钥') : 'SSH Agent' }}
       </button>
     </div>
-    <div class="file-row" v-if="draft.auth === 'key' && !temporary">
+    <small v-if="draft.auth === 'key' && android">{{ tr('手机端在连接时选择私钥') }}</small>
+    <div class="file-row" v-if="draft.auth === 'key' && !temporary && !android">
       <button
         type="button"
         class="choose-file"

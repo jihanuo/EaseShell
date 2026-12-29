@@ -39,12 +39,13 @@ import {
   DialogDescription,
   DialogClose,
 } from 'reka-ui'
-import { shortcut, confirmPaste, preview, inputQueue, decodeFrame } from './terminal'
+import { shortcut, confirmPaste, preview, inputQueue, decodeFrame, touchInput } from './terminal'
 const props = defineProps<{
   id: string
   tab: string
   visible: boolean
   nativeExchange?: boolean
+  android?: boolean
   commandAlert?: boolean
   passive?: boolean
   address: string
@@ -104,6 +105,16 @@ const queue = inputQueue(
   (seq, action) => invoke<void>('input', { ...target, seq, action }),
   (e) => end(String(e)),
 )
+const modifier = ref('')
+function sendTouch(key: string) {
+  if (!ready.value || !props.visible || props.passive || props.blocked || pending.value) return
+  if (key === 'Ctrl' || key === 'Alt') modifier.value = modifier.value === key ? '' : key
+  else {
+    queue.send({ text: touchInput(key, modifier.value, term.modes.applicationCursorKeysMode) })
+    modifier.value = ''
+  }
+  focus()
+}
 function end(message: string) {
   if (!live || ended) return
   ended = true
@@ -375,6 +386,10 @@ onMounted(async () => {
     return false
   })
   term.onData((text) => {
+    if (props.android && modifier.value && text.length === 1) {
+      text = touchInput(text, modifier.value)
+      modifier.value = ''
+    }
     if (ready.value) queue.send({ text })
   })
   term.onResize(({ cols, rows }) => {
@@ -402,6 +417,7 @@ watch(
   () => [props.visible, props.blocked, props.passive],
   () => {
     if (!props.visible || props.blocked || props.passive) {
+      modifier.value = ''
       clipboardRequest++
       pending.value = ''
       quick.value = []
@@ -568,6 +584,19 @@ onBeforeUnmount(() => {
       <button class="ico" :aria-label="tr('下一处')" :disabled="!query" @click="find()"><ArrowDown /></button>
       <button class="ico" :aria-label="tr('关闭搜索')" @click="hideSearch"><X /></button>
     </div>
+  </div>
+  <div v-if="android && !passive" class="touch-strip" :aria-label="tr('终端按键')" role="group">
+    <button
+      type="button"
+      v-for="key in ['Esc', 'Tab', 'Ctrl', 'Alt', '←', '↑', '↓', '→']"
+      :key="key"
+      :disabled="!ready || !!blocked || !!pending"
+      :aria-pressed="key === 'Ctrl' || key === 'Alt' ? modifier === key : undefined"
+      @pointerdown.prevent
+      @click="sendTouch(key)"
+    >
+      {{ key }}
+    </button>
   </div>
   <DialogRoot :open="!!pending" @update:open="!$event && (pending = '')">
     <DialogPortal>

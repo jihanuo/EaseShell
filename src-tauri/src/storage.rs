@@ -203,6 +203,7 @@ impl Store {
             .map_err(err)?;
         Ok(())
     }
+    #[cfg(any(desktop, test))]
     pub fn english(&self) -> bool {
         self.0
             .lock()

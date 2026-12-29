@@ -45,7 +45,9 @@ mod platform;
 const CHANGED: &str = "剪贴板内容已变化，请重新粘贴";
 const INVALID: &str = "请先将文件保存到本机，或选择文件上传";
 const IMAGE_LIMIT: usize = 16 * 1024 * 1024;
+#[cfg(desktop)]
 const REMOTE_FORMAT: &str = "dev.easeshell.remote-files";
+#[cfg(desktop)]
 const MAX_TEXT: usize = 1024 * 1024;
 #[derive(Default)]
 struct Native {
@@ -101,6 +103,7 @@ pub struct LocalReference {
     created: Instant,
     selection: Selection,
 }
+#[cfg_attr(mobile, allow(dead_code))]
 enum Export {
     Files(Vec<PathBuf>),
     Remote(String),

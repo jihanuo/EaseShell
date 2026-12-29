@@ -922,6 +922,26 @@ const customFrame = windowsDesktop && isTauri()
 const lists = new WeakMap<View, HTMLElement>()
 
 const caps = ref<Capabilities>(none)
+const android = computed(() => caps.value.platform === 'android')
+const sharePending = ref(false)
+let documentCheck = 0
+async function documents(dismiss = false) {
+  if (!android.value || document.hidden) return
+  const key = ++documentCheck
+  try {
+    const state = await invoke<{ shared: boolean; interrupted: boolean }>('document_status', { dismiss })
+    if (state.interrupted) tell('上次传输被中断，请核对目标后重新选择文件')
+    if (key === documentCheck) sharePending.value = state.shared
+  } catch (e) {
+    if (key === documentCheck) tell(e)
+  }
+}
+function foreground() {
+  if (!android.value || document.hidden) return
+  void documents()
+  const live = new Map(tabs.value.filter((t) => !t.pending).map((t) => [t.h.id, t.h]))
+  for (const h of live.values()) void checkConnection(h).catch(() => {})
+}
 const dock = ref<Dock>()
 const terminals = new Map<string, TermAPI>()
 const dropTerminal = ref('')
@@ -1302,7 +1322,7 @@ const menuItems = computed(() => [
     : []),
   ...(dual.value ? [{ label: '比较当前目录', icon: ArrowRightLeft, action: 'compare' }] : []),
   { label: '搜索子目录', icon: Search, action: 'search' },
-  { label: '上传文件夹…', icon: FolderUp, action: 'folder' },
+  ...(!android.value ? [{ label: '上传文件夹…', icon: FolderUp, action: 'folder' }] : []),
   { label: '新建文件', icon: FilePlus, action: 'create' },
   { label: '新建文件夹', icon: FolderPlus, action: 'mkdir' },
   ...(selected.value.length === 1
@@ -1335,6 +1355,7 @@ function toggleSearch() {
 
 function pick(x: Entry, e: MouseEvent | KeyboardEvent) {
   if (ignoreClick && e instanceof MouseEvent && e.detail > 0) return
+  if (android.value && x.dir && e instanceof MouseEvent) return openEntry(x)
   const h = host.value,
     n = x.name
   const i = rows.value.findIndex((r) => r.name === h.anchor),
@@ -2287,6 +2308,8 @@ async function choose(kind: string, external = false, copyAfter = false) {
       ? all.filter((e) => !e.dir && !e.regular).map((e) => e.name + ' · ' + tr('不支持链接和特殊文件'))
       : []
   if (kind === 'download' && !entries.length) return tell('不支持链接和特殊文件')
+  if (android.value && kind === 'download' && (entries.length !== 1 || !entries[0].regular))
+    return tell('手机端每次请选择一个普通文件')
   busy.value = true
   try {
     const copyStamp = copyAfter ? (await invoke<Formats>('paste_formats')).stamp : undefined
@@ -2299,15 +2322,16 @@ async function choose(kind: string, external = false, copyAfter = false) {
       tell('目录已变化，请重新选择')
       return
     }
-    await preview(h, p, kind, choices, entries, { copyStamp, rejected }, guard)
+    await preview(h, p, kind === 'shared' ? 'upload' : kind, choices, entries, { copyStamp, rejected }, guard)
   } catch (e) {
     tell(e)
   } finally {
+    if (kind === 'shared') void documents()
     busy.value = false
   }
 }
 const planned = computed(() => (flow.value ? planItems(flow.value, skipExisting.value) : []))
-const failed = computed(() => jobs.value.filter((j) => j.state === '失败' && !j.image))
+const failed = computed(() => jobs.value.filter((j) => j.state === '失败' && !j.image && !android.value))
 const hasTerminal = (j: Job) =>
   tabs.value.some(
     (t) => t.h.id === j.owner && t.id.startsWith('t') && t.ready && !t.ended && !offline.has(t.h.id),
@@ -2322,7 +2346,7 @@ const grouped = computed(() => {
   return map
 })
 const batchFailures = (job: Job) =>
-  (grouped.value.get(job.batch!) || []).filter((j) => j.state === '失败' && !j.image)
+  (grouped.value.get(job.batch!) || []).filter((j) => j.state === '失败' && !j.image && !android.value)
 function batchCopies(job: Job) {
   const list = grouped.value.get(job.batch!) ?? []
   return caps.value.copyDownloadedFiles && !job.upload && list.length > 1 && localCopies(list).length > 0
@@ -2978,6 +3002,15 @@ onMounted(async () => {
   try {
     await reload()
     caps.value = (await invoke<Capabilities>('exchange_capabilities').catch(() => none)) || none
+    if (android.value) {
+      await documents()
+      window.addEventListener('focus', foreground)
+      document.addEventListener('visibilitychange', foreground)
+      off.push(() => {
+        window.removeEventListener('focus', foreground)
+        document.removeEventListener('visibilitychange', foreground)
+      })
+    }
     savedItems.value = (await invoke<SavedItem[]>('saved_items').catch(() => [])) ?? []
     off.push(
       await listen('ease-leave', () => {
@@ -3079,7 +3112,7 @@ onBeforeUnmount(() => {
     @update:model-value="active = String($event)"
     :unmount-on-hide="false"
     class="ks-app"
-    :class="{ compact, folded, 'nav-open': mobileNav, 'custom-frame': customFrame }"
+    :class="{ compact, folded, android, 'nav-open': mobileNav, 'custom-frame': customFrame }"
     aria-label="EaseShell"
     @pointerdown.capture="leavePath"
     @focusin="leavePath"
@@ -3479,6 +3512,7 @@ onBeforeUnmount(() => {
         <TerminalPane
           :ref="(el) => terminalRef(t, el)"
           :native-exchange="caps.pasteLocalFiles"
+          :android="android"
           :command-alert="t.alert"
           @request="(type, value) => termRequest(t, type, value)"
           @integration="termIntegration(t, $event)"
@@ -3597,6 +3631,17 @@ onBeforeUnmount(() => {
         @click.capture="choosePane(i)"
         @contextmenu.capture="choosePane(i)"
       >
+        <div v-if="sharePending && i === side" class="share-offer">
+          <span>{{ tr('有文件待接收') }}</span>
+          <button
+            class="ks-btn main"
+            :disabled="busy || host.loading || !!host.error"
+            @click="choose('shared')"
+          >
+            {{ tr('上传到此目录…') }}
+          </button>
+          <button class="ico" :aria-label="tr('忽略')" @click="documents(true)"><X /></button>
+        </div>
         <div class="ks-actions">
           <div class="ks-navtools">
             <button
@@ -3831,7 +3876,9 @@ onBeforeUnmount(() => {
               class="ks-btn"
               :aria-label="tr('下载')"
               :title="tr('下载选中项')"
-              :disabled="!selected.length"
+              :disabled="
+                !selected.length || (android && (selected.length !== 1 || !selectedEntries(host)[0]?.regular))
+              "
               @click="action('download')"
             >
               <ArrowDownToLine /><span>{{ tr('下载') }}</span>
@@ -3917,7 +3964,7 @@ onBeforeUnmount(() => {
                   dropinto: i === side && dropPath === join(host.path, entry.name),
                 }"
                 @click="pick(entry, $event)"
-                @dblclick="openEntry(entry)"
+                @dblclick="!android && openEntry(entry)"
                 @keydown.enter.prevent="
                   !$event.isComposing &&
                   (mac ? ((host.selected = [entry.name]), action('rename')) : openEntry(entry))
@@ -3997,13 +4044,24 @@ onBeforeUnmount(() => {
         @text="pasteInstead"
       />
     </main>
-    <div v-if="dragging" role="status" class="ks-toast">
+    <div
+      v-if="sharePending && !isFiles && !modal && !editor && !dock"
+      role="status"
+      class="ks-toast transfer-result"
+    >
+      <span>{{ tr('有文件待上传，请打开目标主机的文件页') }}</span>
+      <button v-if="current?.ready" @click="switchView(current.h, true)">{{ tr('打开文件') }}</button>
+      <button class="ico" :aria-label="tr('忽略')" @click="documents(true)"><X /></button>
+    </div>
+    <div v-else-if="dragging" role="status" class="ks-toast">
       {{ tr('拖到桌面或文件夹下载 {0}，按 Esc 取消', countLabel('项', dragging)) }}
     </div>
     <div v-else-if="toast && doneJob && !dock && !modal" class="ks-toast transfer-result" role="status">
       <span>{{ message(toast) }}</span>
       <template v-if="doneJob.state === '已完成'">
-        <button @click="doneJob.upload ? locate(doneJob) : reveal(doneJob)">{{ tr('查看文件') }}</button>
+        <button v-if="doneJob.upload || !android" @click="doneJob.upload ? locate(doneJob) : reveal(doneJob)">
+          {{ tr('查看文件') }}
+        </button>
         <button v-if="doneJob.upload" @click="copyPath(join(doneJob.path, doneJob.actual!))">
           {{ tr('复制远程路径') }}
         </button>
@@ -4240,6 +4298,7 @@ onBeforeUnmount(() => {
               /></label>
               <HostForm
                 v-else-if="modal === 'host' || modal === 'temporary'"
+                :android="android"
                 :temporary="modal === 'temporary'"
                 v-model="draft"
                 v-model:secret="secret"
@@ -4434,7 +4493,7 @@ onBeforeUnmount(() => {
                         <button
                           type="button"
                           class="ks-link"
-                          v-if="job.state === '失败' && !job.image"
+                          v-if="job.state === '失败' && !job.image && !android"
                           @click="retry([job])"
                         >
                           {{ tr('从头重试') }}
@@ -4450,7 +4509,7 @@ onBeforeUnmount(() => {
                         <button
                           type="button"
                           class="ks-link"
-                          v-if="job.state === '已完成' && !job.upload"
+                          v-if="job.state === '已完成' && !job.upload && !android"
                           @click="reveal(job)"
                         >
                           {{ tr('打开所在文件夹') }}
@@ -4510,7 +4569,7 @@ onBeforeUnmount(() => {
                   <ContextMenuPortal>
                     <ContextMenuContent class="ks-pop" :collision-padding="10">
                       <template v-if="job.state === '已完成'">
-                        <ContextMenuItem v-if="!job.upload" @select="reveal(job)"
+                        <ContextMenuItem v-if="!job.upload && !android" @select="reveal(job)"
                           ><FolderOpen />{{
                             mac
                               ? tr('在 Finder 中显示')
@@ -4554,7 +4613,9 @@ onBeforeUnmount(() => {
                         @select="controlJob(job, 'cancel')"
                         ><X />{{ tr('取消传输') }}</ContextMenuItem
                       >
-                      <ContextMenuItem v-if="job.state === '失败' && !job.image" @select="retry([job])"
+                      <ContextMenuItem
+                        v-if="job.state === '失败' && !job.image && !android"
+                        @select="retry([job])"
                         ><RefreshCw />{{ tr('从头重试') }}</ContextMenuItem
                       >
                       <ContextMenuItem v-if="job.message" @select="copyError(job)"

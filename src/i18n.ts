@@ -7,6 +7,19 @@ export const terminalSize = ref(16)
 // Chinese strings double as the source catalogue. Dynamic names and paths are
 // inserted after translation, never looked up as UI messages.
 const english = {
+  '上次传输被中断，请核对目标后重新选择文件':
+    'The last transfer was interrupted. Check the destination before choosing the file again.',
+  有文件待接收: 'File shared with EaseShell',
+  '上传到此目录…': 'Upload here…',
+  忽略: 'Dismiss',
+  手机端在连接时选择私钥: 'Choose a key document each time you connect.',
+  手机端每次请选择一个普通文件: 'On Android, choose one regular file at a time.',
+  请检查文件和读取权限: 'Check the file and its read permission.',
+  请检查文件授权和设备空间: 'Check the file permission and free space on the device.',
+  '保存未确认，请核对设备上的文件': 'Save unconfirmed. Check the file on your device.',
+  设备空间不足: 'Not enough storage on the device.',
+  终端按键: 'Terminal keys',
+  '有文件待上传，请打开目标主机的文件页': 'Open the destination host’s Files tab to upload the shared file.',
   复制到资源管理器: 'Copy to File Explorer',
   '请在资源管理器中粘贴，15 分钟内保持连接': 'Paste in File Explorer within 15 minutes. Stay connected.',
   '请选择普通文件，文件夹请使用下载到…': 'Select regular files. For folders, choose Download to…',

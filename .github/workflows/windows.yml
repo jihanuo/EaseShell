@@ -10,7 +10,7 @@ on:
         description: Validation target
         default: all
         type: choice
-        options: [all, desktop, android]
+        options: [all, desktop, android, emulator]
 permissions:
   contents: read
 concurrency:
@@ -23,6 +23,8 @@ env:
 jobs:
   android:
     if: inputs.suite != 'desktop'
+    env:
+      ABI: ${{ inputs.suite == 'emulator' && 'x86_64' || 'aarch64' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -37,16 +39,27 @@ jobs:
         run: |
           echo "NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
-          rustup toolchain install 1.98.1 --profile minimal --target aarch64-linux-android
+          rustup toolchain install 1.98.1 --profile minimal --target "$ABI-linux-android"
           npm ci --ignore-scripts
-      - name: Build a debug APK for ARM64 without uploading it
+      - name: Build a debug APK without uploading it
         run: |
           npm run tauri -- android init --ci --skip-targets-install
           python3 scripts/android.py
-          npm run tauri -- android build --debug --apk --ci --target aarch64
+          npm run tauri -- android build --debug --apk --ci --target "$ABI"
           git diff --exit-code Cargo.lock
+      - name: Verify the WebView, native document picker and cancellation in a disposable emulator
+        if: inputs.suite == 'emulator'
+        timeout-minutes: 14
+        run: |
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager "emulator" "$image" > "$RUNNER_TEMP/sdk.log"
+          echo no | avdmanager create avd --name ease --package "$image" --device pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd ease -port 5556 -no-window -no-boot-anim -no-audio -no-snapshot -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb -s emulator-5556 emu kill || true' EXIT
+          python3 tests/android-emulator.py
   windows:
-    if: inputs.suite != 'android'
+    if: inputs.suite != 'android' && inputs.suite != 'emulator'
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
@@ -91,7 +104,7 @@ jobs:
         run: python tests/loopback.py cargo test --locked -p easeshell --features custom-protocol -- --ignored --test-threads=1
       - run: cargo build --locked -p easeshell --features custom-protocol
   desktop:
-    if: inputs.suite != 'android'
+    if: inputs.suite != 'android' && inputs.suite != 'emulator'
     strategy:
       fail-fast: false
       matrix:

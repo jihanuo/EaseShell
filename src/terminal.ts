@@ -72,3 +72,26 @@ export function inputQueue(
     },
   }
 }
+
+// A modifier on the touch strip applies to the next printable key only.
+// Leave IME text, paste operations and terminal-generated responses intact.
+export function touchInput(text: string, modifier: string, application = false) {
+  const arrow = ['↑', '↓', '→', '←'].indexOf(text)
+  if (arrow >= 0)
+    return (
+      '\x1b' +
+      (modifier === 'Ctrl' ? '[1;5' : modifier === 'Alt' ? '[1;3' : application ? 'O' : '[') +
+      'ABCD'[arrow]
+    )
+  if (text === 'Esc') return '\x1b'
+  if (text === 'Tab') return '\t'
+  if (text.length !== 1 || !/[ -~]/.test(text)) return text
+  if (modifier === 'Alt') return '\x1b' + text
+  if (modifier === 'Ctrl') {
+    if (text === '?') return '\x7f'
+    if (text === ' ') return '\x00'
+    const c = text.toUpperCase().charCodeAt(0)
+    if (c >= 64 && c <= 95) return String.fromCharCode(c - 64)
+  }
+  return text
+}

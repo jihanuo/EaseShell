@@ -129,7 +129,9 @@ const rows = computed(() => {
   if (!props.items.length) {
     if (props.caps.pasteLocalFiles) first.push(item('paste'))
     first.push(
-      group('uploads', tr('上传…'), ArrowUpFromLine, ['upload', 'folder']),
+      props.caps.platform === 'android'
+        ? item('upload')
+        : group('uploads', tr('上传…'), ArrowUpFromLine, ['upload', 'folder']),
       group('new', tr('新建'), FilePlus, ['create', 'mkdir']),
       item('refresh'),
       item('hidden'),
@@ -142,7 +144,7 @@ const rows = computed(() => {
       first.push(item('open'), item('other'))
       if (props.caps.pasteLocalFiles) first.push(item('pasteInto'))
     } else if (one && one.regular) first.push(item('editor'))
-    first.push(item('download'))
+    if (props.caps.platform !== 'android' || (one && one.regular)) first.push(item('download'))
     if (fileCopy) first.push(item('remote'))
     if (!one || !one.dir) first.push(item('copy'))
     if (one && !one.dir) first.push(item('rename'))

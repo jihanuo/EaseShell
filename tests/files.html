@@ -1,4 +1,5 @@
 <!doctype html><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
 <div id="app"></div>
 <script type="module">
   import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
@@ -65,6 +66,9 @@
             pasteRemoteIntoOs: false,
             ...window.caps,
           }
+        case 'document_status':
+          if (a.dismiss) window.shared = false
+          return { shared: window.shared, interrupted: false }
         case 'saved_items':
           return structuredClone(window.savedItems)
         case 'save_item': {
@@ -242,6 +246,10 @@
           const dir = a.path === '.' ? window.fixtureDir || '/home/demo' : a.path
           return [dir, window.fixtureTree?.[dir] || entries]
         case 'choose':
+          if (a.kind === 'shared') {
+            window.shared = false
+            return [{ ...upload, name: '分享 文档.txt' }]
+          }
           return a.kind === 'download'
             ? Array.from({ length: a.count }, (_, i) => ({ name: 'Downloads', token: i ? 'd' + i : 'd' }))
             : [upload]

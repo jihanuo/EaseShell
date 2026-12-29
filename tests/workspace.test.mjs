@@ -1,4 +1,4 @@
-import { shortcut, confirmPaste, preview, decodeFrame, inputQueue } from '../src/terminal.ts'
+import { shortcut, confirmPaste, preview, decodeFrame, inputQueue, touchInput } from '../src/terminal.ts'
 import test from 'node:test'
 import {
   compareLists,
@@ -242,4 +242,14 @@ test('disconnect discards queued input and reconnect starts with no history', as
     [1, 'once'],
     [1, 'new'],
   ])
+})
+
+test('Android one-shot terminal keys preserve IME input and cursor modes', () => {
+  assert.equal(touchInput('c', 'Ctrl'), '\x03')
+  assert.equal(touchInput('Tab', ''), '\t')
+  assert.equal(touchInput('b', 'Alt'), '\x1bb')
+  assert.equal(touchInput('↑', '', true), '\x1bOA')
+  assert.equal(touchInput('←', 'Ctrl'), '\x1b[1;5D')
+  assert.equal(touchInput('中文', 'Alt'), '中文')
+  assert.equal(touchInput('字', 'Ctrl'), '字')
 })

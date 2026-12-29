@@ -1,13 +1,13 @@
 import { createServer } from 'vite'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
-export async function desktop(test, init = () => {}) {
+export async function desktop(test, init = () => {}, options = {}) {
   const server = await createServer({ server: { host: '127.0.0.1', port: 0, open: false, watch: null } })
   let browser
   try {
     await server.listen()
     browser = await chromium.launch({ channel: 'msedge' })
-    const page = await browser.newPage()
+    const page = await browser.newPage(options)
     const errors = []
     page.setDefaultTimeout(7000)
     page.on('pageerror', (e) => {
