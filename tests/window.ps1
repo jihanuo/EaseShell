@@ -20,6 +20,10 @@ if($Archive) {
 }
 function Start-EaseTestApp {
  $opts=@{FilePath=$binary;WindowStyle='Hidden';PassThru=$true}
+ if($exchange){
+   $opts.WorkingDirectory=Split-Path -Parent $binary
+   $opts.RedirectStandardError=Join-Path $env:EASE_TMP 'app.log'
+ }
  if($Archive){$opts.ArgumentList='--portable'}
  Start-Process @opts
 }
@@ -29,6 +33,11 @@ function Wait-EaseTestWindow($process) {
    if($process.HasExited){throw 'EaseShell quit during startup'}
    if($process.MainWindowHandle -ne 0){
      Start-Sleep -Seconds 2
+     if($exchange){
+       Write-Output "Test app window $($process.MainWindowTitle)" | Out-Host
+       $process.Refresh()
+       if($process.MainWindowHandle -eq 0){continue}
+     }
      return [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
    }
    Start-Sleep -Milliseconds 150
@@ -79,6 +88,14 @@ public static class EaseWindowState {
 }
 "@
  $hwnd=$app.MainWindowHandle
+ if($exchange) {
+   $null=[EaseWindowState]::ShowWindowAsync($hwnd,9)
+   Start-Sleep -Seconds 3
+   $app.Refresh()
+   $root=[System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+   Write-Host "Root $($root.Current.Name) $($root.Current.ClassName)"
+   Get-Elements | Select-Object -First 12 | ForEach-Object {Write-Host $_.Current.ControlType.ProgrammaticName $_.Current.Name}
+ }
  if(!$exchange) {
  Invoke-Button '最大化'
  if(![EaseWindowState]::IsZoomed($hwnd)){throw 'Window did not maximize'}
@@ -328,6 +345,9 @@ public static class EaseWindowState {
  Write-Output 'Host, trust persistence, SFTP without terminal passed'
 }catch{
  if($exchange){Write-Host "CI window test stopped at line $($_.InvocationInfo.ScriptLineNumber), $($_.Exception.Message)"}
+ if($exchange -and !(Test-Path -LiteralPath "$env:EASE_TMP\report-directory")){
+   Get-Content "$env:EASE_TMP\app.log" -Tail 10 -ErrorAction SilentlyContinue
+ }
  throw
 }finally{
  if(!$app.HasExited){

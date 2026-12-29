@@ -57,8 +57,27 @@ def choose_document(name):
     if not locate(name, system=True):
         tap('Show roots', 'Show navigation drawer', system=True)
         tap('Downloads', system=True, exact=True)
-    tap(name, system=True)
+    # Tapping a thumbnail in grid mode opens the Android preview chooser.
+    # Select the row's text view instead, just as a user would tap its name.
+    if locate('List view',system=True,exact=True):
+        tap('List view',system=True,exact=True)
+    def document_title():
+        options=[n for n in nodes() if 'documentsui' in n.get('package','')
+                 and name in (n.get('text','') or n.get('content-desc',''))]
+        for n in sorted(options,key=lambda n:n.get('class')!='android.widget.TextView'):
+            print('Document',n.get('class'),n.get('resource-id'),n.get('bounds'))
+            return [int(v) for v in re.findall(r'\d+',n.get('bounds'))]
+    x,y,right,bottom=wait_for(document_title)
+    adb('shell','input','tap',str((x+right)//2),str((y+bottom)//2))
     time.sleep(1)
+    if 'ResolverActivity' in next((x for x in adb('shell','dumpsys','window').splitlines()
+                                  if 'mCurrentFocus' in x),''):
+        back()
+        x,y,right,bottom=wait_for(document_title)
+        point=[str((x+right)//2),str((y+bottom)//2)]
+        adb('shell','input','swipe',*point,*point,'850')
+    if locate('Open',system=True,exact=True):
+        tap('Open',system=True,exact=True)
     describe()
 
 def back():
