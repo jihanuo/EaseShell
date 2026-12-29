@@ -52,6 +52,16 @@ try {
   await page.waitForFunction(() => document.querySelector('#shot')?.naturalWidth === 1650)
   await take('desktop')
   await take('full', true)
+  const mediaVersion = () =>
+    page.evaluate(() => {
+      const version = new URL(document.querySelector('script[src]').src).search
+      return (
+        version &&
+        ['#shot', '#phone-screen', '#movie', '#movie track'].every(
+          (selector) => new URL(document.querySelector(selector).src).search === version,
+        )
+      )
+    })
   const checkWidth = async (w, h) => {
     await page.setViewportSize({ width: w, height: h })
     await page.evaluate(() => scrollTo(0, 0))
@@ -86,6 +96,7 @@ try {
       await checkWidth(width, height)
       if ([320, 390, 768, 1280].includes(width)) await take(language + width)
     }
+    assert.equal(await mediaVersion(), true)
     console.log(language, '13 layouts checked')
     await page.setViewportSize({ width: 1300, height: 835 })
     for (const view of ['workspace', 'paste', 'files', 'editor', 'connect', 'settings']) {
@@ -93,7 +104,7 @@ try {
       await page.waitForFunction(
         (s) => {
           const img = document.querySelector('#shot')
-          return img.src.endsWith(s) && img.complete && img.naturalWidth === 1650
+          return new URL(img.src).pathname.endsWith(s) && img.complete && img.naturalWidth === 1650
         },
         view + '-' + language + '.png',
       )
@@ -112,7 +123,7 @@ try {
       await page.waitForFunction(
         (name) => {
           const i = document.querySelector('#phone-screen')
-          return i.src.endsWith(name) && i.naturalWidth === 780
+          return new URL(i.src).pathname.endsWith(name) && i.naturalWidth === 780
         },
         'phone-' + screen + '-' + language + '.png',
       )
@@ -195,11 +206,11 @@ try {
   await page.setViewportSize({ width: 1440, height: 960 })
   await page.goto(url + '?scene=settings#workspace')
   assert.equal(await page.locator('#tab-settings').getAttribute('aria-selected'), 'true')
-  assert.match(await page.locator('#shot').getAttribute('src'), /settings-zh\.png$/)
+  assert.match(await page.locator('#shot').getAttribute('src'), /settings-zh\.png\?v=\d+$/)
   await page.locator('#shot').evaluate((img) => img.decode())
   await take('settings-link')
   await page.locator('#language').click()
-  assert.match(await page.locator('#shot').getAttribute('src'), /settings-en\.png$/)
+  assert.match(await page.locator('#shot').getAttribute('src'), /settings-en\.png\?v=\d+$/)
   await page.locator('#tab-connect').click()
   assert.equal(new URL(page.url()).searchParams.get('scene'), 'connect')
   assert.equal(new URL(page.url()).hash, '#workspace')
@@ -207,19 +218,19 @@ try {
   assert.equal(new URL(page.url()).hash, '#mobile')
   assert.equal(new URL(page.url()).searchParams.get('phone'), 'settings')
   await page.reload()
-  assert.match(await page.locator('#shot').getAttribute('src'), /connect-en\.png$/)
-  assert.match(await page.locator('#phone-screen').getAttribute('src'), /phone-settings-en\.png$/)
+  assert.match(await page.locator('#shot').getAttribute('src'), /connect-en\.png\?v=\d+$/)
+  assert.match(await page.locator('#phone-screen').getAttribute('src'), /phone-settings-en\.png\?v=\d+$/)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(url + '?phone=settings#mobile')
-  assert.match(await page.locator('#phone-screen').getAttribute('src'), /phone-settings-zh\.png$/)
+  assert.match(await page.locator('#phone-screen').getAttribute('src'), /phone-settings-zh\.png\?v=\d+$/)
   await page.locator('#phone-screen').evaluate((img) => img.decode())
   await take('phone-link')
   await page.goto(url + '?scene=unknown&phone=unknown#workspace')
-  assert.match(await page.locator('#shot').getAttribute('src'), /workspace-zh\.png$/)
-  assert.match(await page.locator('#phone-screen').getAttribute('src'), /phone-files-zh\.png$/)
+  assert.match(await page.locator('#shot').getAttribute('src'), /workspace-zh\.png\?v=\d+$/)
+  assert.match(await page.locator('#phone-screen').getAttribute('src'), /phone-files-zh\.png\?v=\d+$/)
   await page.goBack()
   await page.waitForFunction(() =>
-    document.querySelector('#phone-screen').src.endsWith('phone-settings-zh.png'),
+    new URL(document.querySelector('#phone-screen').src).pathname.endsWith('phone-settings-zh.png'),
   )
   assert.deepEqual(errors, [])
   console.log('Passed links, view tabs, keyboard, zoom, translated URLs, video and display geometry', url)

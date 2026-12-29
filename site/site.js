@@ -27,7 +27,10 @@ const menu = one('#menu')
 const small = one('#shot')
 const phone = one('#phone-screen')
 const darkPhone = one('.back img')
-const fileName = (name, ext = 'png') => 'images/' + name + '-' + (english ? 'en' : 'zh') + '.' + ext
+// Keep screenshots, the video and its captions in step with this release.
+const revision = new URL(document.currentScript.src).search
+const fileName = (name, ext = 'png') =>
+  'images/' + name + '-' + (english ? 'en' : 'zh') + '.' + ext + revision
 const scenes = {
   workspace: [
     ['终端与文件分屏', '左侧运行命令，右侧浏览文件。终端报告目录时，文件栏可以跟着切换。'],
