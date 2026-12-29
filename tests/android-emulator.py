@@ -119,10 +119,13 @@ def verify_sftp():
     adb('shell', 'input', 'tap', str((x+r)//2), str((y+b)//2))
     wait_for(lambda: any(n.get('focused') == 'true' and n.get('password') == 'true' for n in nodes()))
     pw = os.environ['EASE_PASSWORD']
-    assert re.fullmatch('[A-Za-z0-9_-]+', pw)
+    assert re.fullmatch('[0-9]{40}', pw)
     # Do not echo the generated fixture value, even on subprocess failure.
     try:
-        adb('shell', 'input', 'text', pw)
+        adb('shell', 'input', 'keycombination', 'KEYCODE_CTRL_LEFT', 'KEYCODE_A')
+        adb('shell', 'input', 'keyevent', 'KEYCODE_DEL')
+        for start in range(0, len(pw), 10):
+            adb('shell', 'input', 'keyevent', *['KEYCODE_' + d for d in pw[start:start+10]])
     except subprocess.SubprocessError:
         raise RuntimeError('Failed to enter loopback test input') from None
     time.sleep(1)

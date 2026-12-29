@@ -357,4 +357,17 @@ public static class EaseWindowState {
      throw 'Database handle not released'
    }
  }
+ # WebView2 writes browser metrics after the host exits. Let the isolated
+ # profile finish closing before TemporaryDirectory reclaims its files.
+ if($exchange) {
+   for($i=0; $i -lt 30; $i++){
+     $locked=$false
+     foreach($file in Get-ChildItem -LiteralPath "$env:EASE_TMP\edge-profile\EBWebView\BrowserMetrics" -Filter '*.pma' -ErrorAction SilentlyContinue){
+       try{$stream=[IO.File]::Open($file.FullName,'Open','Read','None'); $stream.Dispose()}
+       catch{$locked=$true}
+     }
+     if(!$locked -and $i -ge 3){break}
+     Start-Sleep -Milliseconds 500
+   }
+ }
 }

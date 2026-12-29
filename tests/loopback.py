@@ -1,16 +1,20 @@
 """Isolated loopback SSH protocol fixture. No system accounts or shell execution."""
-import asyncio, asyncssh, secrets, tempfile, sys, hashlib, stat
+import asyncio, asyncssh, secrets, tempfile, sys, hashlib, stat, os, subprocess
 from pathlib import Path
 
 async def main():
     # AVD input uses a virtual keyboard. Avoid layout dependent shift keys.
-    password = secrets.token_hex(16)
+    avd = os.getenv('GITHUB_ACTIONS') == 'true' and os.getenv('ABI') == 'x86_64'
+    password = (''.join(secrets.choice('0123456789') for _ in range(40)) if avd
+                else secrets.token_urlsafe(20))
     host_key = asyncssh.generate_private_key("ssh-ed25519")
     test_key = asyncssh.generate_private_key("ssh-ed25519")
     class Server(asyncssh.SSHServer):
         def password_auth_supported(self): return True
         def public_key_auth_supported(self): return True
         def validate_password(self, user, candidate):
+            if avd:
+                print('AVD input length at loopback', len(candidate), 'correct fixture user', user == 'demo', flush=True)
             return user == 'demo' and secrets.compare_digest(candidate.encode(), password.encode())
         def validate_public_key(self, user, key):
             return user == 'demo' and key == test_key.convert_to_public()
@@ -167,7 +171,6 @@ async def main():
                 print('127.0.0.1', port, 'demo', fingerprint, password, key, flush=True)
                 await asyncio.Event().wait()
             else:
-                import os, subprocess
                 env = dict(os.environ, EASE_PORT=port, EASE_FP=fingerprint,
                            EASE_PASSWORD=password, EASE_KEY=str(key), EASE_TMP=tmp)
                 other = Path(tmp) / 'other'
