@@ -441,7 +441,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <div class="ks-address">
+  <div class="ks-address" v-if="!android">
     <TerminalIcon /><span :title="address">{{ address }}</span>
     <div class="pty-tools">
       <small>{{ dimensions }}</small>
@@ -587,8 +587,15 @@ onBeforeUnmount(() => {
   </div>
   <div v-if="android && !passive" class="touch-strip" :aria-label="tr('终端按键')" role="group">
     <button
+      :aria-label="selected ? tr('复制选区') : tr('粘贴')"
+      @pointerdown.prevent
+      @click="selected ? copy() : readClipboard()"
+    >
+      <component :is="selected ? Copy : ClipboardPaste" />
+    </button>
+    <button
       type="button"
-      v-for="key in ['Esc', 'Tab', 'Ctrl', 'Alt', '←', '↑', '↓', '→']"
+      v-for="key in ['Esc', 'Tab', 'Ctrl', 'Alt', '←', '↑', '↓', '→', '/', '-', '|', '~', '_', '&', ':']"
       :key="key"
       :disabled="!ready || !!blocked || !!pending"
       :aria-pressed="key === 'Ctrl' || key === 'Alt' ? modifier === key : undefined"

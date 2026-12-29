@@ -6,6 +6,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.TauriPlugin
@@ -24,7 +26,19 @@ class DocumentsPlugin(private val screen: Activity) : Plugin(screen) {
     @Volatile private var pending: Uri? = null
     private val resolver get() = screen.contentResolver
 
-    override fun load(webView: WebView) { receive(screen.intent) }
+    override fun load(webView: WebView) {
+        receive(screen.intent)
+        val app = screen as? AppCompatActivity ?: return
+        app.runOnUiThread {
+            app.onBackPressedDispatcher.addCallback(app, object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    webView.evaluateJavascript("window.dispatchEvent(new Event('ease-back', {cancelable:true}))") {
+                        if (it == "true") app.moveTaskToBack(true)
+                    }
+                }
+            })
+        }
+    }
     override fun onNewIntent(intent: Intent) { receive(intent) }
 
     @Suppress("DEPRECATION")

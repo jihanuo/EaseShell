@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import FileMenu from './FileMenu.vue'
+import type { PhonePage, PhoneTarget, PhoneSession } from './phone'
+import { inputHeight } from './phone'
 import RemotePicker from './RemotePicker.vue'
 import UploadDock from './UploadDock.vue'
 import {
@@ -136,6 +138,9 @@ import { invoke, Channel, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { defineAsyncComponent } from 'vue'
 const TerminalPane = defineAsyncComponent(() => import('./TerminalPane.vue'))
+const PhoneFrame = defineAsyncComponent(() => import('./PhoneFrame.vue'))
+const PhoneFiles = defineAsyncComponent(() => import('./PhoneFiles.vue'))
+const PhoneTransfers = defineAsyncComponent(() => import('./PhoneTransfers.vue'))
 import {
   type Snapshot,
   type Host,
@@ -253,6 +258,7 @@ const twin = computed(() => {
   return tabs.value.find((p) => p.id === t.twin && p.twin === t.id)
 })
 function visibleTerm(t: Tab) {
+  if (android.value) return phonePage.value === 'work' && active.value === t.id
   return active.value === t.id || splitTerm.value === t || twin.value === t
 }
 function focusPane(t: Tab) {
@@ -922,7 +928,108 @@ const customFrame = windowsDesktop && isTauri()
 const lists = new WeakMap<View, HTMLElement>()
 
 const caps = ref<Capabilities>(none)
-const android = computed(() => caps.value.platform === 'android')
+const android = computed(
+  () => caps.value.platform === 'android' || (!caps.value.platform && /Android/i.test(navigator.userAgent)),
+)
+const phonePage = ref<PhonePage>('hosts')
+const phoneFrame = ref<{ back: () => boolean; focusSearch: () => void }>()
+const phoneFiles = ref<{ back: () => boolean }>()
+const frameSheet = ref(false),
+  fileSheet = ref(false)
+function chooseSession(id: string) {
+  const tab = tabById(id)
+  if (!tab) return
+  active.value = id
+  phonePage.value = 'work'
+  tab.attention = false
+}
+async function closeSession(tab: PhoneSession) {
+  const previous = phonePage.value
+  await closeTabs(tab.h, tab.id)
+  if (!tabs.value.length) phonePage.value = 'hosts'
+  else if (previous === 'sessions') phonePage.value = 'sessions'
+}
+function phoneCommand({ cmd, host: h }: PhoneTarget) {
+  if (busy.value) return
+  switch (cmd) {
+    case 'new':
+      return edit()
+    case 'queue':
+      return action('queue')
+    case 'quick':
+      return quickConnect()
+    case 'group':
+      return group()
+    case 'import':
+      importing.value = true
+      return
+    case 'library':
+      return showLibrary()
+  }
+  if (!h) return
+  switch (cmd) {
+    case 'connect':
+    case 'files':
+      if (phonePage.value === 'work' && current.value?.h.id === h.id) return switchView(h, cmd === 'files')
+      return open(h, cmd === 'files')
+    case 'extra':
+      return open(h, false, true)
+    case 'reconnect':
+      return open(h, isFiles.value, false, current.value)
+    case 'rename':
+      return renameTab(active.value, h)
+    case 'disconnect':
+      return closeTabs(h)
+    case 'save':
+      return saveTemporary(h)
+    case 'pin':
+      return pinHost(h)
+    case 'edit':
+      return edit(h)
+    case 'clone':
+      return cloneProfile(h)
+    case 'delete':
+    case 'reset':
+      return manage(h, cmd)
+  }
+}
+function phoneFileAction(kind: string) {
+  if (kind === 'shared') return choose('shared')
+  if (kind === 'reconnect') return open(host.value, true, false, current.value)
+  return action(kind)
+}
+function phoneBack(e: Event) {
+  if (!android.value) return
+  if (document.querySelector('[role="dialog"],[role="menu"]')) {
+    e.preventDefault()
+    const target = document.activeElement || document.body
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape', code: 'Escape' }),
+    )
+    return
+  }
+  if (dock.value) {
+    e.preventDefault()
+    cancelDock()
+    return
+  }
+  if (!idleForTransfer() || busy.value) {
+    e.preventDefault()
+    return
+  }
+  if (phonePage.value === 'work' && isFiles.value && phoneFiles.value?.back()) {
+    e.preventDefault()
+    return
+  }
+  if (phoneFrame.value?.back()) e.preventDefault()
+}
+watch(phonePage, () => {
+  if (!android.value) return
+  ++focusEpoch
+  ++intakeKey
+  if (phonePage.value !== 'work' && document.activeElement instanceof HTMLElement)
+    document.activeElement.blur()
+})
 const sharePending = ref(false)
 let documentCheck = 0
 async function documents(dismiss = false) {
@@ -1382,6 +1489,7 @@ function context(e: MouseEvent) {
 }
 
 function focusSearch() {
+  if (android.value) return phoneFrame.value?.focusSearch()
   folded.value = false
   mobileNav.value = true
   nextTick(() => sidebarSearch.value?.select())
@@ -1936,6 +2044,7 @@ function existingTab(h: Host, file: boolean) {
 }
 function openTab(h: Host, file: boolean, extra = false, prepared = false) {
   if (busy.value && modal.value !== 'login' && !prepared) return
+  if (android.value) phonePage.value = 'work'
   if (sidebarQuery.value) {
     sidebarQuery.value = ''
     groupOpen[h.group] = true
@@ -2080,6 +2189,10 @@ function action(kind: string) {
     return
   }
   if (kind === 'queue') {
+    if (android.value) {
+      phonePage.value = 'transfers'
+      return
+    }
     highlightedBatch.value = ''
     show(kind)
     return
@@ -2354,9 +2467,11 @@ function batchCopies(job: Job) {
 async function copyError(j: Job) {
   try {
     await navigator.clipboard.writeText(safeError(message(j.message)))
-    problem.value = '已复制错误信息'
+    if (android.value) tell('已复制错误信息')
+    else problem.value = '已复制错误信息'
   } catch {
-    problem.value = '无法访问剪贴板'
+    if (android.value) tell('无法访问剪贴板')
+    else problem.value = '无法访问剪贴板'
   }
 }
 function removeJob(j: Job) {
@@ -2565,6 +2680,10 @@ async function execute(j: Job) {
   const progress = new Channel<[number, number, string]>()
   progress.onmessage = ([n, t, phase]) => {
     if (j.id !== attempt || !pending(j) || j.state === '正在取消') return
+    if (phase === 'saving') {
+      j.state = '正在保存到设备'
+      return
+    }
     if (phase === 'paused' || phase === 'checking' || phase === 'running') {
       j.state = phase === 'paused' ? '已暂停' : phase === 'checking' ? '正在校验' : '传输中'
       j.speed = 0
@@ -2668,6 +2787,7 @@ async function highlight(view: View, name: string) {
   view.filter = ''
   if (name.startsWith('.')) view.hidden = true
   view.selected = [name]
+  if (android.value) view.highlight = name
   await nextTick()
   if (host.value === view)
     Array.from(lists.get(view)?.querySelectorAll<HTMLElement>('[data-file]') ?? [])
@@ -2937,6 +3057,10 @@ async function submit(andConnect = false) {
   }
 }
 watch(active, () => {
+  if (android.value) {
+    if (!active.value) phonePage.value = 'hosts'
+    else if (phonePage.value !== 'sessions') phonePage.value = 'work'
+  }
   syncEpoch++
   stopOutbound()
   dropPath.value = ''
@@ -3003,10 +3127,25 @@ onMounted(async () => {
     await reload()
     caps.value = (await invoke<Capabilities>('exchange_capabilities').catch(() => none)) || none
     if (android.value) {
+      document.documentElement.classList.add('phone')
+      const fit = () =>
+        document.documentElement.style.setProperty(
+          '--phone-height',
+          inputHeight(window.innerHeight, window.visualViewport?.height) + 'px',
+        )
+      fit()
+      window.addEventListener('resize', fit)
+      window.visualViewport?.addEventListener('resize', fit)
+      window.addEventListener('ease-back', phoneBack)
       await documents()
       window.addEventListener('focus', foreground)
       document.addEventListener('visibilitychange', foreground)
       off.push(() => {
+        window.removeEventListener('resize', fit)
+        window.visualViewport?.removeEventListener('resize', fit)
+        window.removeEventListener('ease-back', phoneBack)
+        document.documentElement.classList.remove('phone')
+        document.documentElement.style.removeProperty('--phone-height')
         window.removeEventListener('focus', foreground)
         document.removeEventListener('visibilitychange', foreground)
       })
@@ -3119,7 +3258,41 @@ onBeforeUnmount(() => {
     @dragover.prevent
     @drop.prevent="dropPath = ''"
   >
-    <header class="ks-titlebar">
+    <PhoneFrame
+      v-if="android"
+      ref="phoneFrame"
+      v-model:page="phonePage"
+      v-model:query="sidebarQuery"
+      v-model:mode="mode"
+      v-model:theme="terminalTheme"
+      :hosts="hosts"
+      :tabs="tabs"
+      :current="current"
+      :active="active"
+      :offline="offline"
+      :jobs="queue.length"
+      :quick="!!quickHost"
+      :share="sharePending"
+      :busy="busy"
+      :blocked="!!modal"
+      @command="phoneCommand"
+      @choose="chooseSession"
+      @close="closeSession"
+      @terminal="current && termRequest(current, $event)"
+      @sheet="frameSheet = $event"
+      @dismiss="documents(true)"
+    >
+      <template #transfers>
+        <PhoneTransfers
+          :jobs="jobs"
+          @control="controlJob"
+          @locate="locate"
+          @remove="removeJob"
+          @copy="copyError"
+        />
+      </template>
+    </PhoneFrame>
+    <header v-if="!android" class="ks-titlebar">
       <div class="ks-brand">
         <div v-if="customFrame" class="ks-wordmark" data-tauri-drag-region>
           <img :src="logo" width="18" height="18" alt="" draggable="false" />EaseShell
@@ -3258,12 +3431,12 @@ onBeforeUnmount(() => {
       </div>
     </header>
     <button
-      v-if="mobileNav"
+      v-if="mobileNav && !android"
       :aria-label="tr('收起主机')"
       class="ks-backdrop"
       @click="mobileNav = false"
     ></button>
-    <aside class="ks-nav">
+    <aside v-if="!android" class="ks-nav">
       <label class="ks-lookup"
         ><Search /><input
           v-model="sidebarQuery"
@@ -3446,12 +3619,13 @@ onBeforeUnmount(() => {
     </aside>
 
     <main
+      v-show="!android || phonePage === 'work'"
       class="ks-main"
       style="position: relative"
       :class="{ divided, dual }"
       :style="{ '--ratio': ratio + '%' }"
     >
-      <div v-if="!tabs.length" class="start">
+      <div v-if="!android && !tabs.length" class="start">
         <div v-if="!hosts.length" class="first-run">
           <h2>{{ tr('连接第一台主机') }}</h2>
           <div class="launch-spacer"></div>
@@ -3524,6 +3698,8 @@ onBeforeUnmount(() => {
           :scheme-id="visibleTerm(t) && previewTheme ? previewTheme : terminalTheme"
           :passive="twin === t"
           :blocked="
+            frameSheet ||
+            fileSheet ||
             !!dock ||
             !!termDownload ||
             palette ||
@@ -3581,7 +3757,7 @@ onBeforeUnmount(() => {
             <FolderOpen /><span v-if="!twin">{{ tr('打开文件') }}</span>
           </button>
         </TerminalPane>
-        <div class="ks-status">
+        <div class="ks-status" v-if="!android || t.ended">
           <span class="ks-user"
             ><i v-if="t.ready && !t.ended" class="ks-live" />{{
               offline.has(t.h.id)
@@ -3618,8 +3794,30 @@ onBeforeUnmount(() => {
         @keydown.left.prevent="setRatio(ratio - 2)"
         @keydown.right.prevent="setRatio(ratio + 2)"
       ></div>
+      <PhoneFiles
+        v-if="android && isFiles && !current?.pending"
+        ref="phoneFiles"
+        :key="active"
+        v-model:selected="host.selected"
+        v-model:filter="host.filter"
+        :rows="rows"
+        :path="host.path"
+        :request="host.request"
+        :loading="host.loading"
+        :error="host.error"
+        :busy="busy"
+        :share="sharePending"
+        :highlight="host.highlight"
+        :hidden="host.hidden"
+        :temporary="temporary(host)"
+        :places="optionsFor(host)"
+        @sheet="fileSheet = $event"
+        @nav="nav"
+        @action="phoneFileAction"
+        @dismiss="documents(true)"
+      />
       <div
-        v-for="({ view: host, segments, rows, counts, selected, sort, asc }, i) in panels"
+        v-for="({ view: host, segments, rows, counts, selected, sort, asc }, i) in android ? [] : panels"
         :key="active + '-' + i + '-' + (fileTab?.h === host ? 'main' : 'aux')"
         class="ks-view ks-file-pane"
         :class="{ working: i === side }"
@@ -4045,7 +4243,7 @@ onBeforeUnmount(() => {
       />
     </main>
     <div
-      v-if="sharePending && !isFiles && !modal && !editor && !dock"
+      v-if="sharePending && phonePage === 'work' && !isFiles && !modal && !editor && !dock"
       role="status"
       class="ks-toast transfer-result"
     >
@@ -4638,7 +4836,9 @@ onBeforeUnmount(() => {
               </div>
               <p v-if="problem" role="alert">{{ message(problem) }}</p>
               <footer v-if="!['queue', 'details', 'library'].includes(modal) && (modal !== 'login' || pin)">
-                <DialogClose type="button" class="ks-btn">{{ tr('取消') }}</DialogClose>
+                <DialogClose v-if="!android || modal !== 'host'" type="button" class="ks-btn">{{
+                  tr('取消')
+                }}</DialogClose>
                 <button
                   v-if="modal !== 'host' || !secret"
                   :type="modal === 'host' ? 'button' : 'submit'"

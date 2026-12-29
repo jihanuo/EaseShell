@@ -1,4 +1,4 @@
-name: Desktop validation
+name: EaseShell validation
 on:
   push:
     branches: [main]
@@ -54,10 +54,20 @@ jobs:
         timeout-minutes: 14
         run: |
           sudo setfacl -m "u:$USER:rw" /dev/kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           image="system-images;android-35;google_apis;x86_64"
-          sdkmanager "emulator" "$image" > "$RUNNER_TEMP/sdk.log"
-          echo no | avdmanager create avd --name ease --package "$image" --device pixel_6
-          "$ANDROID_HOME/emulator/emulator" -avd ease -port 5556 -no-window -no-boot-anim -no-audio -no-snapshot -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          sdkmanager --sdk_root="$ANDROID_HOME" "emulator" "$image" > "$RUNNER_TEMP/sdk.log"
+          test -f "$ANDROID_HOME/system-images/android-35/google_apis/x86_64/system.img" || { tail -c 1200 "$RUNNER_TEMP/sdk.log"; exit 1; }
+          echo no | avdmanager create avd --name ease --package "$image" --device pixel_6 --path "$ANDROID_AVD_HOME/ease.avd"
+          avdmanager list avd
+          test -f "$ANDROID_AVD_HOME/ease.avd/config.ini"
+          if ! test -f "$ANDROID_AVD_HOME/ease.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s/ease.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/ease.ini"
+          fi
+          test -e "$ANDROID_AVD_HOME/ease.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+          "$ANDROID_HOME/emulator/emulator" -avd ease -port 5556 -no-window -no-boot-anim -no-audio -no-snapshot -gpu swiftshader -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 &
           trap 'adb -s emulator-5556 emu kill || true' EXIT
           python3 tests/android-emulator.py || { tail -n 18 "$RUNNER_TEMP/emulator.log"; exit 1; }
   windows:
@@ -90,6 +100,7 @@ jobs:
       - run: node tests/exchange.mjs
       - run: node tests/desktop-actions.mjs
       - run: node tests/productivity.mjs
+      - run: node tests/phone.mjs
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings
       - run: cargo test --locked --workspace --features custom-protocol
@@ -110,7 +121,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [ubuntu-24.04, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:

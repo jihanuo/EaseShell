@@ -17,7 +17,9 @@ export async function desktop(test, init = () => {}, options = {}) {
     await page.addInitScript(init)
     await page.goto(server.resolvedUrls.local[0] + 'tests/files.html', { timeout: 45000 })
     await page.locator('.ks-app').waitFor({ timeout: 45000 })
-    await page.waitForFunction(() => document.documentElement.dataset.ease === 'light')
+    await page.waitForFunction(
+      () => document.documentElement.dataset.ease === (window.fixtureTheme || 'light'),
+    )
     const press = (key) => page.keyboard.press(key)
     const btn = (name, box = page) => box.getByRole('button', { name, exact: true }).first()
     const click = (name, box) => btn(name, box).click()

@@ -68,7 +68,7 @@
           }
         case 'document_status':
           if (a.dismiss) window.shared = false
-          return { shared: window.shared, interrupted: false }
+          return { shared: !!window.shared, interrupted: false }
         case 'saved_items':
           return structuredClone(window.savedItems)
         case 'save_item': {
@@ -180,7 +180,7 @@
             theme: window.fixtureTheme || 'light',
             layout: window.fixtureLayout,
             reading: { language: window.fixtureLanguage || 'zh-CN', uiSize: 15, terminalSize: 16 },
-            vault: true,
+            vault: window.caps?.platform !== 'android',
             terminalTheme: 'auto',
             compact: false,
             hosts: window.fixtureHosts || [

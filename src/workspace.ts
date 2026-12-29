@@ -161,7 +161,16 @@ export function format(size: number | null) {
   return Number((size / 1024 ** unit).toFixed(1)) + ' ' + ['B', 'KB', 'MB', 'GB'][unit]
 }
 export function pending(j: Job) {
-  return ['排队中', '已挂起', '传输中', '正在暂停', '正在校验', '已暂停', '正在取消'].includes(j.state)
+  return [
+    '排队中',
+    '已挂起',
+    '传输中',
+    '正在暂停',
+    '正在校验',
+    '已暂停',
+    '正在取消',
+    '正在保存到设备',
+  ].includes(j.state)
 }
 export function nextJob(jobs: Job[], running: ReadonlySet<string>, limit: number) {
   if (running.size >= limit) return

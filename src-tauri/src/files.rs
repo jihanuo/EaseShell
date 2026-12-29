@@ -476,11 +476,12 @@ pub async fn transfer(
         let temp = g.document.ok_or("授权已失效")?;
         let marker = docs.begin()?;
         let token = req.token.clone();
-        let mut result = run(&state, req, progress).await;
+        let mut result = run(&state, req, progress.clone()).await;
         if !g.upload {
             state.downloads.lock().map_err(err)?.remove(&token);
             if let Ok(receipt) = &mut result {
                 if !receipt.skipped {
+                    let _ = progress.send((0, 0, "saving"));
                     match docs.save(&temp, &receipt.name).await {
                         Ok(name) => receipt.name = name,
                         Err(e) => result = Err(e),
