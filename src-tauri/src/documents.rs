@@ -14,6 +14,9 @@ use tauri::{
 use tempfile::TempDir;
 pub struct Documents {
     handle: PluginHandle<Wry>,
+    // A single Android activity owns the chooser. Different hosts may finish
+    // downloading concurrently, but each must receive its own save result.
+    picker: tokio::sync::Mutex<()>,
     cache: PathBuf,
     markers: PathBuf,
     interrupted: AtomicBool,
@@ -35,6 +38,7 @@ pub fn init() -> TauriPlugin<Wry> {
             let handle = api.register_android_plugin("dev.easeshell.client", "DocumentsPlugin")?;
             app.manage(Documents {
                 handle,
+                picker: tokio::sync::Mutex::new(()),
                 cache: app.path().app_cache_dir()?.join("easeshell-documents"),
                 markers: app.path().app_data_dir()?.join("transfers"),
                 interrupted: AtomicBool::new(false),
@@ -83,6 +87,7 @@ impl Documents {
         Ok(mark)
     }
     pub async fn text(&self) -> R<Option<String>> {
+        let _picker = self.picker.lock().await;
         let response: Picked = self
             .handle
             .run_mobile_plugin_async("readText", json!({}))
@@ -91,6 +96,7 @@ impl Documents {
         Ok(response.text)
     }
     pub async fn read(&self, folder: &TempDir, shared: bool) -> R<Option<String>> {
+        let _picker = self.picker.lock().await;
         let response: Picked = self
             .handle
             .run_mobile_plugin_async(
@@ -103,6 +109,7 @@ impl Documents {
     }
     pub async fn save(&self, folder: &TempDir, name: &str) -> R<String> {
         super::files::valid(name)?;
+        let _picker = self.picker.lock().await;
         let response: Picked = self
             .handle
             .run_mobile_plugin_async("saveFile", json!({"ticket":ticket(folder)?,"name":name}))
