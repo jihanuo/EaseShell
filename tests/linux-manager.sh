@@ -23,6 +23,8 @@ wait_file() {
         sleep 0.25
     done
     echo "No $1 marker for manager $manager"
+    xdotool getactivewindow getwindowname || true
+    timeout 3 xclip -selection clipboard -out -target TARGETS || true
     tail -n 12 "$root/manager.log"
     xdotool search --onlyvisible --name '.' getwindowname %@ || true
     exit 1
@@ -35,11 +37,21 @@ window=$(timeout 25 xdotool search --sync --onlyvisible --name EaseSample | head
 }
 xdotool windowactivate --sync "$window"
 sleep 1
+if [[ "$manager" == nautilus ]]; then
+    xdotool windowsize --sync "$window" 1000 800
+    xdotool key Escape
+    sleep 1
+    # Give focus to the contents view, not the sidebar or initial popover.
+    xdotool mousemove --window "$window" 630 450 click 1
+    sleep .5
+fi
 cargo test --locked -p easeshell --features custom-protocol manager_clipboard -- --ignored --test-threads=1 --nocapture &
 probe=$!
 xdotool key --clearmodifiers ctrl+a
 sleep .4
 xdotool key --clearmodifiers ctrl+c
+sleep 1
+timeout 3 xclip -selection clipboard -out -target TARGETS || true
 wait_file copy-ok
 xdotool key --clearmodifiers ctrl+x
 wait_file cut-ok

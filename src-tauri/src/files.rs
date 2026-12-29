@@ -863,6 +863,7 @@ mod tests {
             std::fs::write(src.join(format!("样本 {n}.bin")), vec![n as u8; n]).map_err(err)?;
         }
         for up in [true, false, false] {
+            let start = Instant::now();
             let item =
                 grant(&state, vec![if up { src.clone() } else { out.clone() }], up)?.remove(0);
             let req = Request {
@@ -873,6 +874,10 @@ mod tests {
                 token: item.token.clone(),
             };
             run(&state, req, Channel::new(|_| Ok(()))).await?;
+            println!(
+                "Folder with 100 generated small files, upload={up}, elapsed_ms={}",
+                start.elapsed().as_millis()
+            );
             assert!(!state.grants.lock().unwrap().contains_key(&item.token));
         }
         for folder in ["目录", "目录 (1)"] {

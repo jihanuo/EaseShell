@@ -187,6 +187,7 @@ fn manager_clipboard() {
         }
     }
     for cut in [false, true] {
+        let mut last = None;
         wait(
             || {
                 let Ok(f) = formats() else { return false };
@@ -195,6 +196,13 @@ fn manager_clipboard() {
                 }
                 let mut got = read(0, f).unwrap();
                 got.paths.sort();
+                if last != Some(f.stamp) {
+                    println!(
+                        "Reading current file manager response, cut={}, paths={:?}",
+                        got.cut, got.paths
+                    );
+                    last = Some(f.stamp);
+                }
                 got.cut == cut && got.paths == expected
             },
             if cut { "cut" } else { "copy" },

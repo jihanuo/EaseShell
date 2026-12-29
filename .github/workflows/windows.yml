@@ -10,7 +10,7 @@ on:
         description: Validation target
         default: all
         type: choice
-        options: [all, desktop, android, emulator, managers]
+        options: [all, desktop, android, emulator, managers, mac-intel, linux-files]
 permissions:
   contents: read
 concurrency:
@@ -22,7 +22,7 @@ env:
   RUSTUP_TOOLCHAIN: '1.98.1'
 jobs:
   android:
-    if: inputs.suite != 'desktop' && inputs.suite != 'managers'
+    if: inputs.suite == 'all' || !inputs.suite || inputs.suite == 'android' || inputs.suite == 'emulator'
     env:
       ABI: ${{ inputs.suite == 'emulator' && 'x86_64' || 'aarch64' }}
     runs-on: ubuntu-24.04
@@ -72,7 +72,7 @@ jobs:
           trap 'adb -s emulator-5556 emu kill || true' EXIT
           python3 tests/loopback.py python3 -u tests/android-emulator.py || { tail -n 18 "$RUNNER_TEMP/emulator.log"; exit 1; }
   windows:
-    if: inputs.suite != 'android' && inputs.suite != 'emulator'
+    if: ${{ !contains(fromJSON('["android","emulator","mac-intel","linux-files"]'), inputs.suite) }}
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
@@ -128,7 +128,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.suite == 'managers' && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-26"]') }}
+        os: ${{ fromJSON(inputs.suite == 'mac-intel' && '["macos-26-intel"]' || (inputs.suite == 'managers' || inputs.suite == 'linux-files') && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-26"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -164,16 +164,18 @@ jobs:
       - run: python tests/loopback.py cargo test --locked -p ease-core --test loopback -- --include-ignored --test-threads=1
       - run: python tests/loopback.py cargo test --locked -p ease-core --test edit -- --ignored
       - run: python tests/loopback.py cargo test --locked -p ease-core --test resume --lib -- --ignored
-      - name: Cross-build the macOS application for Intel
+      - name: Cross-build the macOS application for the other architecture
         if: runner.os == 'macOS'
         run: |
-          rustup target add x86_64-apple-darwin
-          cargo build --locked -p easeshell --features custom-protocol --target x86_64-apple-darwin
+          target=x86_64-apple-darwin
+          if [[ $(uname -m) == x86_64 ]]; then target=aarch64-apple-darwin; fi
+          rustup target add "$target"
+          cargo build --locked -p easeshell --features custom-protocol --target "$target"
       - name: Install file managers on a disposable X11 desktop
-        if: inputs.suite == 'managers'
-        run: sudo apt-get install -y --no-install-recommends nautilus dolphin openbox xdotool dbus-x11
+        if: inputs.suite == 'managers' || inputs.suite == 'linux-files'
+        run: sudo apt-get install -y --no-install-recommends nautilus dolphin openbox xdotool dbus-x11 xclip
       - name: Test GNOME Files and KDE Dolphin clipboard operations
-        if: inputs.suite == 'managers'
+        if: inputs.suite == 'managers' || inputs.suite == 'linux-files'
         env:
           EASE_DISPOSABLE_DESKTOP: '1'
         run: |

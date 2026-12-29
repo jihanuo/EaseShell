@@ -7,6 +7,26 @@ await desktop(
     const name = '配置文件.txt'
     const file = row(name)
     const folder = row('logs')
+    // Measure the renderer only. Native pointer delivery and SFTP are outside this interval.
+    const feedback = await folder.evaluate(async (el) => {
+      const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+      const times = []
+      for (let i = 0; i < 60; i++) {
+        const start = performance.now()
+        await window.nativeDrag(el, [{}], 'enter')
+        await nextFrame()
+        if (!document.querySelector('.ks-drop')?.innerText.includes('/home/demo/logs'))
+          throw new Error('Missing folder feedback')
+        await nextFrame()
+        times.push(performance.now() - start)
+        await window.nativeDrag(el, [], 'leave')
+        await nextFrame()
+        if (document.querySelector('.ks-drop')) throw new Error('Stale drop destination')
+      }
+      return times.sort((a, b) => a - b)
+    })
+    console.log('Folder feedback in Edge (60 simulated enters), p95 ms', feedback[56].toFixed(1))
+    assert.equal(await page.evaluate(() => window.historyOfRequests.length), 0)
     await file.click()
     await press('Control+Shift+c')
     await page.waitForFunction(() => !!window.exported)
