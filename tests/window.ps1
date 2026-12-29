@@ -163,6 +163,10 @@ public static class EaseWindowState {
    Assert-LocalTransfer $paths[0] $sample
    if(Test-Path -LiteralPath "$sample\empty"){throw 'Stale clipboard used'}
    Write-Output 'File menu paste uploaded the new clipboard only, keeping local originals'
+   if($env:EASE_EXPLORER_GESTURES -eq '1') {
+     Start-Sleep -Seconds 1
+     & (Join-Path $PSScriptRoot 'explorer.ps1')
+   }
    return
  }
  New-Item -Path "$env:EASE_TMP\desktop-terminal" -ItemType File | Out-Null
