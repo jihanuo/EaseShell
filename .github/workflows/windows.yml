@@ -68,7 +68,7 @@ jobs:
           fi
           test -e "$ANDROID_AVD_HOME/ease.ini"
           "$ANDROID_HOME/emulator/emulator" -list-avds
-          "$ANDROID_HOME/emulator/emulator" -avd ease -port 5556 -no-window -no-boot-anim -no-audio -no-snapshot -gpu swiftshader -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd ease -port 5556 -memory 3072 -no-window -no-boot-anim -no-audio -no-snapshot -gpu swiftshader -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 &
           trap 'adb -s emulator-5556 emu kill || true' EXIT
           python3 tests/loopback.py python3 -u tests/android-emulator.py || { tail -n 18 "$RUNNER_TEMP/emulator.log"; exit 1; }
   windows:

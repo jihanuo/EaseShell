@@ -23,8 +23,16 @@ def wait_for(predicate, timeout=40):
     raise TimeoutError(predicate)
 
 def nodes():
-    adb('shell', 'uiautomator', 'dump', '/sdcard/ease.xml')
-    return list(ElementTree.fromstring(adb('exec-out', 'cat', '/sdcard/ease.xml')).iter('node'))
+    # On the first WebView layout the AVD may evict the UI automation
+    # process. Retry only the read, never repeat a tap or a transfer.
+    for attempt in range(4):
+        try:
+            adb('shell', 'uiautomator', 'dump', '/sdcard/ease.xml')
+            return list(ElementTree.fromstring(adb('exec-out', 'cat', '/sdcard/ease.xml')).iter('node'))
+        except (subprocess.SubprocessError, ElementTree.ParseError):
+            if attempt == 3:
+                raise
+            time.sleep(2)
 
 def describe():
     # All labels are from this clean AVD and disposable, generated documents.
