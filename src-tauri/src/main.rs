@@ -639,6 +639,8 @@ fn main() {
             exchange::inspect_paste,
             exchange::copy_remote,
             exchange::copy_downloads,
+            #[cfg(windows)]
+            exchange::export_remote,
             files::bind_transfers,
             files::transfer,
             files::control_transfer,

@@ -7,6 +7,12 @@ export const terminalSize = ref(16)
 // Chinese strings double as the source catalogue. Dynamic names and paths are
 // inserted after translation, never looked up as UI messages.
 const english = {
+  复制到资源管理器: 'Copy to File Explorer',
+  '请在资源管理器中粘贴，15 分钟内保持连接': 'Paste in File Explorer within 15 minutes. Stay connected.',
+  '请选择普通文件，文件夹请使用下载到…': 'Select regular files. For folders, choose Download to…',
+  '目标不接受文件，请使用下载到…': 'This destination does not accept files. Choose Download to…',
+  '拖到桌面或文件夹空白处下载 · Alt 拖动使用系统复制':
+    'Drag to a desktop or folder background to download · Alt-drag to copy with Windows',
   系统通知: 'Desktop notifications',
   复制本批成功项: 'Copy completed downloads',
   本批完成时提醒我: 'Notify when this batch finishes',

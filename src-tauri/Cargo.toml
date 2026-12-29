@@ -27,7 +27,7 @@ objc2-app-kit={version="0.3",default-features=false,features=["NSPasteboard","NS
 objc2-foundation={version="0.3",default-features=false,features=["NSArray","NSData","NSString","NSDictionary","NSEnumerator","NSObject"]}
 [target.'cfg(windows)'.dependencies]
 windows-core="0.62"
-windows = { version = "0.62.2", features = ["Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_System_Variant", "Win32_System_Ole", "Win32_System_DataExchange", "Win32_System_Memory"] }
+windows = { version = "0.62.2", features = ["Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_System_Variant", "Win32_System_Ole", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_Graphics_Gdi", "Win32_System_Com_StructuredStorage", "Win32_System_SystemServices", "Win32_UI_Input_KeyboardAndMouse"] }
 keyring={version="3",features=["windows-native"]}
 [features]
 custom-protocol=["tauri/custom-protocol"]

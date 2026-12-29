@@ -40,7 +40,7 @@ import {
 } from '@lucide/vue'
 import { invoke } from '@tauri-apps/api/core'
 import type { Entry } from './workspace'
-import type { Capabilities, Formats } from './exchange'
+import { canExport, type Capabilities, type Formats } from './exchange'
 import { tr, message, countLabel } from './i18n'
 const props = defineProps<{
   items: Entry[]
@@ -74,6 +74,7 @@ const rows = computed(() => {
     editor: ['编辑文件', Pencil],
     download: [props.items.length > 1 ? '下载所选项…' : '下载到…', ArrowDownToLine],
     after: ['下载后复制…', ClipboardPaste],
+    explorer: ['复制到资源管理器', Copy, 'Ctrl+Shift+C'],
     remote: ['复制文件', Files, mod + 'C'],
     paste: ['粘贴', ClipboardPaste, pasteHint],
     pasteInto: ['粘贴到此文件夹', ClipboardPaste],
@@ -146,6 +147,7 @@ const rows = computed(() => {
     if (!one || !one.dir) first.push(item('copy'))
     if (one && !one.dir) first.push(item('rename'))
     if (!one) first.push(item('duplicate'), item('move'))
+    if (props.caps.pasteRemoteIntoOs && canExport(props.items)) secondary.push('explorer')
     if (props.caps.copyDownloadedFiles) secondary.push('after')
     if (one) secondary.push('duplicate', 'move')
     if (one && one.dir) secondary.push('copy', 'rename')

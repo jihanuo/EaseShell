@@ -8,10 +8,25 @@ await desktop(
     const file = row(name)
     const folder = row('logs')
     await file.click()
+    await press('Control+Shift+c')
+    await page.waitForFunction(() => !!window.exported)
+    assert.deepEqual(
+      await page.evaluate(() => [window.exported.dir, window.exported.items[0].name, window.exported.drag]),
+      ['/home/demo', name, false],
+    )
+    await file.click({ button: 'right' })
+    await menu('更多').hover()
+    await page.getByRole('menuitem', { name: /复制到资源管理器/ }).waitFor()
+    await press('Escape')
+    await press('Escape')
     await folder.click({ modifiers: ['Control'] })
     await file.click({ button: 'right' })
     await menu('下载所选项…').waitFor()
     assert.equal(await menu('重命名').count(), 0)
+    await menu('更多').hover()
+    await menu('下载后复制…').waitFor()
+    assert.equal(await page.getByRole('menuitem', { name: /复制到资源管理器/ }).count(), 0)
+    await press('Escape')
     await press('Escape')
     await press('Shift+F10')
     await menu('下载所选项…').waitFor()
@@ -133,5 +148,6 @@ await desktop(
   },
   () => {
     window.autoSuccess = true
+    window.caps = { pasteRemoteIntoOs: true }
   },
 )

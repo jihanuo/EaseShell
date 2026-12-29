@@ -34,7 +34,7 @@ fn local_name(p: &Path) -> R<String> {
     valid(n)?;
     Ok(n.to_string())
 }
-fn valid(n: &str) -> R<()> {
+pub(crate) fn valid(n: &str) -> R<()> {
     child("/", n).map_err(err)?;
     let base = n
         .split('.')

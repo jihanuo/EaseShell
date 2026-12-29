@@ -17,6 +17,7 @@ import {
   snippetPreview,
   safeError,
   compareLists,
+  canExport,
   simpleUpload,
   pathText,
   fileText,
@@ -841,6 +842,22 @@ function menuSelect(kind: string) {
     return tell('目录已变化，请重新选择')
   menuAction(kind)
 }
+let exporting = false
+async function exportFiles(drag = false) {
+  const view = host.value
+  if (exporting || view.loading || view.error || !caps.value.pasteRemoteIntoOs || offline.has(view.id)) return
+  const items = selectedEntries(view)
+  if (!canExport(items)) return tell('请选择普通文件，文件夹请使用下载到…')
+  exporting = true
+  try {
+    await invoke('export_remote', { id: view.id, dir: view.path, items, drag })
+    if (!drag) tell('请在资源管理器中粘贴，15 分钟内保持连接')
+  } catch (e) {
+    if (String(e) !== '已取消') tell(e)
+  } finally {
+    exporting = false
+  }
+}
 async function remoteCopy() {
   const view = host.value
   if (!view.selected.length || !caps.value.copyRemoteWithinSession || view.error || view.loading) return
@@ -1526,6 +1543,12 @@ const commands = computed<WorkspaceCommand[]>(() => {
   return actions
 })
 function workspaceKeys(e: KeyboardEvent) {
+  if (e.key === 'Escape' && readingPaste && !e.isComposing) {
+    ++intakeKey
+    e.preventDefault()
+    e.stopPropagation()
+    return
+  }
   if (
     e.defaultPrevented ||
     e.isComposing ||
@@ -1598,6 +1621,8 @@ function hostKeys(e: KeyboardEvent) {
       perform = () => nav(h.path.slice(0, h.path.lastIndexOf('/')) || '/')
     else if (cmd && !e.altKey) {
       if (key === 'n' && e.shiftKey) perform = () => action('mkdir')
+      else if (key === 'c' && e.shiftKey && h.selected.length && caps.value.pasteRemoteIntoOs)
+        perform = () => exportFiles()
       else if (!e.shiftKey) {
         if (key === 'v' && caps.value.pasteLocalFiles) perform = () => action('paste')
         if (key === 'c' && h.selected.length) perform = remoteCopy
@@ -2069,6 +2094,7 @@ function action(kind: string) {
   if (kind === 'copyName') return void copyPath(view.selected.join('\n'))
   if (kind === 'relative') return void copyPath(view.selected.map((name) => './' + name).join('\n'))
   if (kind === 'remote') return void remoteCopy()
+  if (kind === 'explorer') return void exportFiles()
   if (kind === 'after') return void choose('download', false, true)
   if (kind === 'pasteInto') return void pasteObjects(view, undefined, folder)
   if (kind === 'other') return showOther(folder)
@@ -2225,6 +2251,10 @@ function moveOutbound(e: PointerEvent) {
   if (dragging.value || Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 6) return
   if (!d.view.selected.includes(d.entry.name)) d.view.selected = [d.entry.name]
   dragging.value = d.view.selected.length
+  if (e.altKey && caps.value.pasteRemoteIntoOs && canExport(selectedEntries(d.view))) {
+    stopOutbound()
+    void exportFiles(true)
+  }
 }
 function finishOutbound(e: PointerEvent) {
   const d = outgoing
@@ -3868,7 +3898,13 @@ onBeforeUnmount(() => {
                 v-for="entry of rows"
                 :key="entry.name"
                 :data-file="entry.name"
-                :title="caps.dragRemoteToOs ? tr('拖到桌面或资源管理器文件夹空白处下载') : undefined"
+                :title="
+                  caps.dragRemoteToOs
+                    ? caps.pasteRemoteIntoOs && entry.regular
+                      ? tr('拖到桌面或文件夹空白处下载 · Alt 拖动使用系统复制')
+                      : tr('拖到桌面或资源管理器文件夹空白处下载')
+                    : undefined
+                "
                 @pointerdown="startOutbound($event, entry)"
                 @pointermove="moveOutbound"
                 @pointerup="finishOutbound"

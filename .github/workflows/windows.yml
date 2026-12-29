@@ -54,7 +54,10 @@ jobs:
       - run: python tests/loopback.py cargo test --locked -p ease-core --test loopback -- --include-ignored --test-threads=1
       - run: python tests/loopback.py cargo test --locked -p ease-core --test edit -- --ignored
       - run: python tests/loopback.py cargo test --locked -p ease-core --test resume --lib -- --ignored
-      - run: python tests/loopback.py cargo test --locked -p easeshell --features custom-protocol -- --ignored
+      - name: Exercise Shell file promises and round-trip folders over SFTP
+        env:
+          EASE_DISPOSABLE_DESKTOP: '1'
+        run: python tests/loopback.py cargo test --locked -p easeshell --features custom-protocol -- --ignored --test-threads=1
       - run: cargo build --locked -p easeshell --features custom-protocol
   desktop:
     strategy:

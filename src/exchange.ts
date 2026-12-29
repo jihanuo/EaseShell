@@ -42,6 +42,15 @@ export const none: Capabilities = {
   dragRemoteToOs: false,
   pasteRemoteIntoOs: false,
 }
+// Virtual files are opt-in. Normal Ctrl+C never shares file contents outside this connection.
+export function canExport(items: Entry[]) {
+  return (
+    items.length > 0 &&
+    items.length <= 256 &&
+    items.every((e) => e.regular && !e.dir && e.size != null && e.name.length < 260) &&
+    new Set(items.map((e) => e.name.toLowerCase())).size === items.length
+  )
+}
 export function simpleUpload(files: Choice[], existing: Entry[], production: boolean) {
   return (
     !production &&

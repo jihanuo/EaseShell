@@ -175,6 +175,7 @@ impl Session {
 
 pub mod editor;
 pub mod operations;
+pub mod remote_reader;
 pub mod search;
 #[derive(serde::Serialize, serde::Deserialize, PartialEq, Debug, Clone)]
 pub struct Entry {

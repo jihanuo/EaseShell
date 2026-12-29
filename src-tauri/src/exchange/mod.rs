@@ -14,7 +14,21 @@ use std::{
 };
 use tauri::State;
 
+#[cfg(windows)]
+mod ole;
 mod picture;
+#[cfg(windows)]
+#[tauri::command]
+pub async fn export_remote(
+    state: State<'_, App>,
+    id: String,
+    dir: String,
+    items: Vec<Entry>,
+    drag: bool,
+) -> R<()> {
+    let active = state.get(&id)?;
+    ole::export(&active, dir, items, drag).await
+}
 #[cfg(windows)]
 #[path = "win.rs"]
 mod platform;
@@ -151,7 +165,7 @@ pub async fn exchange_capabilities(window: tauri::Window) -> Capabilities {
         copy_downloaded_files: available,
         copy_remote_within_session: available,
         drag_remote_to_os: cfg!(windows),
-        paste_remote_into_os: false,
+        paste_remote_into_os: cfg!(windows) && available,
         platform: std::env::consts::OS,
     }
 }

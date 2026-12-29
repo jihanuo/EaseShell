@@ -108,6 +108,9 @@
           window.stopped = a.token
           window.completeSearch?.({ cancelled: true })
           return
+        case 'export_remote':
+          window.exported = a
+          return
         case 'copy_remote':
           window.changeClip({ remote: { items: a.items, dir: a.dir } })
           return
