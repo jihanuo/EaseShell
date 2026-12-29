@@ -41,10 +41,19 @@ The first command includes the previous suites and runs the connection, terminal
 Run `python scripts/package.py` after installing dependencies. Keep the Rust documentation component installed so the packaging tool can include the standard library notices. The script builds the application, checks the executable dependencies, and writes the ZIP and checksum file under `artifacts`. Check the extracted build using a temporary workspace.
 
 ```powershell
-.venv\Scripts\python.exe tests/loopback.py powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/window.ps1 -Archive artifacts/EaseShell-v0.1.0-alpha.1-windows-x64.zip
+.venv\Scripts\python.exe tests/loopback.py powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/window.ps1 -Archive artifacts/EaseShell-v0.1.0-alpha.2-windows-x64.zip
 ```
 
-Run `node scripts/showcase.mjs` to refresh documentation screenshots from the local demonstration fixture. It never loads a real profile.
+## Screenshots and videos
+
+Run `node scripts/showcase.mjs` to refresh screenshots. To record both language versions of the walkthrough with separate WebVTT captions, install Playwright's video encoder once and run the recorder.
+
+```powershell
+node node_modules/playwright-core/cli.js install ffmpeg
+node scripts/walkthrough.mjs
+```
+
+Both scripts use Edge and a local demonstration fixture with simulated hosts. They write the resulting files to `site/images` without opening real profiles. Check the captions and player controls in both languages before publishing.
 
 ## Before a pull request
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.0-alpha.2](https://github.com/jihanuo/EaseShell/releases/tag/v0.1.0-alpha.2) · 2026-12-29
+
+Use this build for folder downloads. The first preview could treat links inside a remote folder as ordinary files.
+
+- Resolve file types consistently in the file list, folder traversal and download checks. A symbolic link or special file stops the task. Completed items stay in the destination.
+- Test retry after a child item is denied, migration of pinned profiles, and manual sign-in when stored credentials are unavailable.
+- Update by closing EaseShell and extracting the entire ZIP to a new folder. Default profiles carry over. If using `--portable`, copy the existing `EaseShellData` folder after the old app exits and before the first launch.
+
+建议将首个开发预览版升级到此版本。修复了下载目录时可能将符号链接当作普通文件的问题。遇到不支持的链接或特殊文件，传输会停止，已完成的文件会保留。补测了子项无权限后的重试、置顶主机迁移与凭据不可用时手动登录。
+
+请先退出旧程序，再完整解压新版。默认工作区自动沿用。使用 `--portable` 的用户请在首次启动新版前，把旧目录中的 `EaseShellData` 复制到新程序旁。
+
 ## [0.1.0-alpha.1](https://github.com/jihanuo/EaseShell/releases/tag/v0.1.0-alpha.1) · 2026-12-29
 
 First public Windows x64 developer preview.

@@ -7,9 +7,9 @@
 <p align="center"><strong>Lightweight SSH. Fast switching. Easy file transfers.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/jihanuo/EaseShell/releases/download/v0.1.0-alpha.1/EaseShell-v0.1.0-alpha.1-windows-x64.zip">Download for Windows x64</a> ·
+  <a href="https://github.com/jihanuo/EaseShell/releases/download/v0.1.0-alpha.2/EaseShell-v0.1.0-alpha.2-windows-x64.zip">Download for Windows x64</a> ·
   <a href="https://jihanuo.github.io/EaseShell/?lang=en">Website</a> ·
-  <a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.1.0-alpha.1">Release notes</a> ·
+  <a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.1.0-alpha.2">Release notes</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
 
@@ -17,12 +17,12 @@
 
 EaseShell keeps a terminal and a visual file manager on the same SSH connection. Drop a project folder onto a server, run a command, then drag the results back to your desktop. You can double-click a remote text file to edit it in place.
 
-**v0.1.0-alpha.1 · Windows x64 developer preview · 4.04 MB ZIP · MIT**
+**v0.1.0-alpha.2 · Windows x64 developer preview · 4.04 MB ZIP · MIT**
 This build is unsigned. Try it on a test host first. Client downloads for macOS, Linux and Android are pending device validation.
 
 ## Start in one window
 
-1. [Download the ZIP](https://github.com/jihanuo/EaseShell/releases/download/v0.1.0-alpha.1/EaseShell-v0.1.0-alpha.1-windows-x64.zip), extract every file and run `easeshell.exe`. The desktop app uses [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
+1. [Download the ZIP](https://github.com/jihanuo/EaseShell/releases/download/v0.1.0-alpha.2/EaseShell-v0.1.0-alpha.2-windows-x64.zip), extract every file and run `easeshell.exe`. The desktop app uses [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
 2. Use the gear at the lower left to select **English**. Choose **Add host** or import static entries from an OpenSSH config file.
 3. Paste `alex@server.example:22` with your own details. Choose a password, a private key or one identity from SSH Agent. Confirm the intended host on first connection.
 4. Choose **Split terminal and files**. Drop a local file onto the destination folder. To download, drag a remote item to an empty part of your desktop or a File Explorer folder, then confirm.
@@ -56,6 +56,7 @@ This build is unsigned. Try it on a test host first. Client downloads for macOS,
 ## Preview limits
 
 - **Windows** supports dropping onto an empty local folder area or the desktop. Use the Download button for other destinations. End-to-end mouse gestures across all Explorer configurations still need manual testing.
+- **Folder downloads** stop on symbolic links and special files. Already completed files remain in place. If you use the first preview, [upgrade to alpha.2](CHANGELOG.md) before downloading folders.
 - **Resume** works during the same connection. A disconnect requires checking the destination and starting a fresh transfer. Each host runs one transfer at a time.
 - **Profiles** live under `%APPDATA%\dev.easeshell.client`. The `--portable` flag keeps the workspace database in `EaseShellData` beside the executable. Saved passwords and passphrases still use Windows Credential Manager. Importing static OpenSSH profiles does not run commands or load private keys.
 - **Trust** is established on first use. A changed host key stops the connection. The first-use dialog displays the destination without exposing the fingerprint. See the [security notes](SECURITY.md) for limitations.
