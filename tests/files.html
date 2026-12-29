@@ -141,6 +141,7 @@
           return ['SHA256:do-not-display', !window.firstVisit, !!window.stored]
         case 'connect':
           window.lastLogin = a.login
+          if (window.vaultDenied && a.login.saved) throw '没有可用凭据，请手动输入'
           return ''
         case 'change_files':
           window.changes.push(a.change)

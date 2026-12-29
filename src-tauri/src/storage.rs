@@ -624,6 +624,12 @@ mod tests {
     }
     #[test]
     fn brand_copy_is_independent_and_layout_survives_restart() -> R<()> {
+        for version in [4, 5] {
+            verify_brand_copy(version)?;
+        }
+        Ok(())
+    }
+    fn verify_brand_copy(version: i64) -> R<()> {
         let base = std::env::temp_dir().join(format!("ease-{}", Uuid::new_v4()));
         let old_dir = base.join("dev.kumoshell.client");
         let new_dir = base.join("dev.easeshell.client");
@@ -631,13 +637,31 @@ mod tests {
         std::fs::create_dir_all(&new_dir).map_err(err)?;
         let old = old_dir.join("workspace.sqlite3");
         let new = new_dir.join("workspace.sqlite3");
-        let db = Store::open(&old).map_err(err)?;
-        db.group("", "staging")?;
+        let db = Connection::open(&old).map_err(err)?;
+        db.execute_batch(include_str!("../../docs/design/schema.sql"))
+            .map_err(err)?;
+        db.execute_batch(include_str!("../../docs/design/upgrade-v4.sql"))
+            .map_err(err)?;
+        if version == 5 {
+            db.execute_batch(include_str!("../../docs/design/upgrade-v5.sql"))
+                .map_err(err)?;
+        }
+        db.execute_batch("INSERT INTO host_group(id,name) VALUES('g','staging');
+            INSERT INTO host(id,group_id,label,address,username,auth_method,agent_id,pinned,last_used)
+            VALUES('demo','g','build','build.example','demo','agent','sample-key',1,777);").map_err(err)?;
         drop(db);
         let before = std::fs::read(&old).map_err(err)?;
         upgrade_brand(&new).map_err(err)?;
         let db = Store::open(&new).map_err(err)?;
         assert_eq!(db.snapshot()?.groups, ["staging"]);
+        let layout = db.snapshot()?.layout;
+        assert_eq!(
+            (layout.ratio, layout.folded, layout.parallel),
+            (50, false, 2)
+        );
+        let host = db.get("demo")?;
+        assert_eq!(host.agent_id.as_deref(), Some("sample-key"));
+        assert!(host.pinned && host.last_used == 777);
         db.group("staging", "dev")?;
         db.layout(&Layout {
             ratio: 56,
@@ -655,6 +679,7 @@ mod tests {
         upgrade_brand(&new).map_err(err)?;
         let snapshot = Store::open(&new).map_err(err)?.snapshot()?;
         assert_eq!(snapshot.groups, ["dev"]);
+        assert_eq!(snapshot.hosts[0].group, "dev");
         assert_eq!(
             (
                 snapshot.layout.ratio,
@@ -664,6 +689,28 @@ mod tests {
             (56, true, 3)
         );
         assert_eq!(std::fs::read(&old).map_err(err)?, before);
+        let backups: Vec<_> = std::fs::read_dir(&new_dir)
+            .map_err(err)?
+            .flatten()
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("workspace.v4.")
+            })
+            .collect();
+        assert_eq!(backups.len(), usize::from(version == 4));
+        for entry in backups {
+            let backup = Connection::open(entry.path()).map_err(err)?;
+            assert_eq!(
+                backup
+                    .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+                    .map_err(err)?,
+                version
+            );
+            drop(backup);
+            std::fs::remove_file(entry.path()).map_err(err)?;
+        }
         for file in [new, old] {
             std::fs::remove_file(file).map_err(err)?;
         }

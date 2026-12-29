@@ -1,5 +1,5 @@
 """Isolated loopback SSH protocol fixture. No system accounts or shell execution."""
-import asyncio, asyncssh, secrets, tempfile, sys, hashlib
+import asyncio, asyncssh, secrets, tempfile, sys, hashlib, stat
 from pathlib import Path
 
 async def main():
@@ -15,6 +15,21 @@ async def main():
             return user == 'demo' and key == test_key.convert_to_public()
 
     class TestFiles(asyncssh.SFTPServer):
+        def open(self, path, pflags, attrs):
+            if (root / 'deny-child').is_file() and path.startswith(b'/restricted/'):
+                raise asyncssh.SFTPPermissionDenied('Test directory is read-only')
+            return super().open(path, pflags, attrs)
+
+        def lstat(self, path):
+            # Emulate link metadata even when Windows disallows creating symlinks.
+            if path == b'/linked/alias' and (root / 'simulate-link').is_file():
+                return asyncssh.SFTPAttrs(permissions=stat.S_IFLNK | 0o777, size=1)
+            modes = {b'/special/link': stat.S_IFLNK, b'/special/socket': stat.S_IFSOCK,
+                     b'/special/device': stat.S_IFBLK, b'/special/pipe': stat.S_IFIFO}
+            if path in modes and (root / 'simulate-special').is_file():
+                return asyncssh.SFTPAttrs(permissions=modes[path] | 0o644, size=1)
+            return super().lstat(path)
+
         def rename(self, oldpath, newpath):
             if oldpath.endswith(b'.part') and (root / 'reject-publish').exists():
                 raise asyncssh.SFTPFailure('Simulated publish failure')

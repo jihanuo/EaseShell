@@ -117,6 +117,57 @@ async fn file_actions() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+#[ignore = "launch via tests/loopback.py"]
+async fn download_requires_a_regular_file() -> Result<()> {
+    let session = Session::login(
+        "127.0.0.1",
+        env::var("EASE_PORT")?.parse()?,
+        "demo",
+        env::var("EASE_FP")?,
+        env::var("EASE_PASSWORD")?,
+        None,
+    )
+    .await?;
+    let s = session.sftp().await?;
+    let t = Transfer {
+        pause: None,
+        cancel: &AtomicBool::new(false),
+        progress: &|_, _| {},
+    };
+    let root = PathBuf::from(env::var("EASE_TMP")?);
+    let remote = root.join("remote");
+    let folder = remote.join("special");
+    std::fs::create_dir(&folder)?;
+    let flag = remote.join("simulate-special");
+    std::fs::write(&flag, [])?;
+    let output = root.join("ordinary-copy");
+    for name in ["link", "socket", "device", "pipe"] {
+        std::fs::write(folder.join(name), b"x")?;
+        let src = format!("/special/{name}");
+        let meta = s.symlink_metadata(&src).await?;
+        assert!(!meta.file_type().is_file() && !meta.file_type().is_dir());
+        let error = t.download(&s, &src, &output).await.unwrap_err();
+        assert!(error.to_string().contains("不支持链接"), "{error}");
+        assert!(!output.exists());
+    }
+    std::fs::remove_file(flag)?;
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("link", folder.join("shortcut"))?;
+        let entries = list(&s, "/special").await?;
+        let link = entries.iter().find(|e| e.name == "shortcut").unwrap();
+        assert!(!link.dir && !link.regular && link.mode.starts_with('l'));
+        assert!(t.download(&s, "/special/shortcut", &output).await.is_err());
+        assert!(!output.exists());
+    }
+    t.download(&s, "/special/link", &output).await?;
+    assert_eq!(std::fs::read(&output)?, b"x");
+    s.close().await?;
+    session.disconnect().await?;
+    Ok(())
+}
+
 async fn latency(term: &mut Pty, label: &str) -> Result<()> {
     let mut times = Vec::new();
     for n in 0..200 {

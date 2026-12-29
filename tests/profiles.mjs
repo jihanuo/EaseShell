@@ -80,8 +80,27 @@ try {
   await page.waitForFunction(() => window.lastLogin.saved)
   assert.equal(await page.evaluate(() => window.lastLogin.secret), '')
   assert.ok(!(await dialog.isVisible()))
+
+  // A credential may become unavailable after the profile was checked.
+  await page.reload()
+  await page.locator('.ks-app').waitFor()
+  await page.evaluate(() => {
+    window.stored = true
+    window.vaultDenied = true
+  })
+  await click('打开 开发机 文件')
+  await dialog.getByText('没有可用凭据，请手动输入').waitFor()
+  assert.equal(await dialog.getByLabel('密码', { exact: true }).inputValue(), '')
+  assert.equal(await dialog.getByLabel('使用已保存的登录信息').isChecked(), false)
+  assert.equal(await dialog.getByLabel('记住密码').isChecked(), false)
+  assert.equal(await page.evaluate(() => window.lastLogin.secret), '')
+  await set('密码', 'manual-sample')
+  await button(dialog, '连接').click()
+  await dialog.waitFor({ state: 'hidden' })
+  const manual = await page.evaluate(() => window.lastLogin)
+  assert.ok(!manual.saved && !manual.remember && manual.secret === 'manual-sample')
   assert.deepEqual(errors, [])
-  console.log('Profile parsing, authentication modes, saved sign-in, trust, pin and import passed')
+  console.log('Profile parsing, authentication, saved sign-in, manual fallback, trust, pin and import passed')
 } finally {
   await browser?.close()
   await server.close()

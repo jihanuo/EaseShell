@@ -285,7 +285,7 @@ async fn resolve_remote(state: State<'_, App>, id: String, path: String) -> R<(S
     let a = state.get(&id)?;
     let s = a.ssh.sftp().await.map_err(err)?;
     let m = s.symlink_metadata(&path).await.map_err(err)?;
-    if m.is_dir() {
+    if m.file_type().is_dir() {
         return Ok((path, String::new()));
     }
     let (parent, name) = path.rsplit_once('/').ok_or("路径无效")?;

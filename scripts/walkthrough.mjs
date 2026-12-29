@@ -2,7 +2,7 @@
 import { createServer } from 'vite'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
-import { mkdir, stat } from 'node:fs/promises'
+import { mkdir, stat, writeFile } from 'node:fs/promises'
 
 const server = await createServer({
   server: { host: '127.0.0.1', port: 0, open: false, watch: null, hmr: false },
@@ -29,6 +29,9 @@ try {
       timezoneId: 'Asia/Shanghai',
       recordVideo: { dir: '.local/captures', size },
     })
+    const start = performance.now()
+    const cues = []
+    const time = () => new Date(Math.round(performance.now() - start)).toISOString().slice(11, 23)
     const errors = []
     page.on('pageerror', (err) => errors.push(err.message))
     page.setDefaultTimeout(7500)
@@ -70,19 +73,14 @@ try {
     await page.evaluate(async () => {
       const { emit } = await import('/node_modules/@tauri-apps/api/event.js')
       window.demoEmit = emit
-      const note = document.createElement('div')
-      note.id = 'caption'
-      note.style.cssText =
-        'position:fixed;bottom:50px;left:50%;transform:translateX(-50%);z-index:9999;pointer-events:none;padding:12px 24px;border:1px solid #9bb8e250;background:#0c1226f5;color:white;font:500 19px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;white-space:nowrap;border-radius:9px;box-shadow:0 6px 26px #0004'
       const pointer = document.createElement('div')
       pointer.id = 'pointer'
       pointer.style.cssText =
         'position:fixed;top:0;left:0;transform:translate(-50%,-50%);pointer-events:none;z-index:99999;box-sizing:border-box;width:21px;height:21px;background:#9ab6ff50;border:2px solid #b2c4ff;border-radius:50%;box-shadow:0 0 0 5px #89a9ff18;transition:left 320ms ease,top 320ms ease;opacity:0'
-      document.body.append(note, pointer)
+      document.body.append(pointer)
     })
     const wait = (ms) => page.waitForTimeout(ms)
-    const caption = (zh, en) =>
-      page.locator('#caption').evaluate((el, t) => (el.textContent = t), str(zh, en))
+    const caption = (zh, en) => cues.push({ at: time(), label: str(zh, en) })
     const move = async (x, y) => {
       await page.evaluate(
         ([x, y]) =>
@@ -100,13 +98,11 @@ try {
       await loc.waitFor()
       const r = await loc.boundingBox()
       await move(r.x + r.width / 2, r.y + r.height / 2)
-      await page
-        .locator('#pointer')
-        .evaluate((el) =>
-          el.animate([{ scale: '1' }, { scale: '.68', backgroundColor: '#b2c4ff' }, { scale: '1' }], {
-            duration: 300,
-          }),
-        )
+      await page.locator('#pointer').evaluate((el) =>
+        el.animate([{ scale: '1' }, { scale: '.68', backgroundColor: '#b2c4ff' }, { scale: '1' }], {
+          duration: 300,
+        }),
+      )
       if (double) await loc.dblclick()
       else await loc.click()
     }
@@ -203,6 +199,14 @@ try {
       await page.screenshot({ path: '.local/record-failure.png' })
       throw e
     }
+    const end = time()
+    await writeFile(
+      'site/images/walkthrough-' + lang + '.vtt',
+      'WEBVTT\n\n' +
+        cues
+          .map((cue, i) => cue.at + ' --> ' + (cues[i + 1]?.at ?? end) + '\n' + cue.label + '\n')
+          .join('\n'),
+    )
     const video = page.video()
     await page.close()
     await video.saveAs('site/images/walkthrough-' + lang + '.webm')

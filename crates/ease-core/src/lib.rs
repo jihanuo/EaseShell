@@ -190,21 +190,24 @@ pub async fn list(s: &SftpSession, path: &str) -> Result<Vec<Entry>> {
         .await?
         .map(|f| {
             let m = f.metadata();
+            let kind = m.file_type();
             Entry {
                 name: f.file_name(),
-                dir: m.permissions.is_some_and(|p| p & 0o170000 == 0o040000),
-                regular: m.permissions.is_some_and(|p| p & 0o170000 == 0o100000),
+                dir: kind.is_dir(),
+                regular: kind.is_file(),
                 size: m.size,
                 modified: m.mtime,
                 mode: if m.permissions.is_some() {
                     format!(
                         "{}{}",
-                        if m.is_dir() {
+                        if kind.is_dir() {
                             "d"
-                        } else if m.is_symlink() {
+                        } else if kind.is_symlink() {
                             "l"
-                        } else {
+                        } else if kind.is_file() {
                             "-"
+                        } else {
+                            "?"
                         },
                         m.permissions()
                     )
@@ -386,8 +389,7 @@ impl Transfer<'_> {
     pub async fn download(&self, s: &SftpSession, src: &str, dst: &Path) -> Result<()> {
         self.check()?;
         ensure!(!dst.try_exists()?, "本地目标已存在，请另存");
-        let meta = s.symlink_metadata(src).await?;
-        ensure!(meta.is_regular(), "只支持普通文件");
+        let meta = operations::checked(s, src, false).await?;
         let total = meta.size.context("缺少文件大小")?;
         let mut input = s.open(src).await?;
         let tmp = dst.with_file_name(format!(".ease-{}.part", uuid::Uuid::new_v4()));
@@ -403,7 +405,7 @@ impl Transfer<'_> {
                 .await
                 .context("文件读写超时")??;
             output.sync_all().await?;
-            let last = s.symlink_metadata(src).await?;
+            let last = operations::checked(s, src, false).await?;
             ensure!(
                 last.size == meta.size && last.mtime == meta.mtime,
                 "远程源已变化"

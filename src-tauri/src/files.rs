@@ -413,14 +413,19 @@ async fn run(state: &App, req: Request, progress: Progress) -> R<Receipt> {
                     count += 1;
                 }
             } else {
-                let meta = s.symlink_metadata(&remote).await.map_err(err)?;
-                if meta.is_dir() {
-                    std::fs::create_dir(&local).map_err(err)?;
+                // Unix file types are mutually exclusive. Check the complete type
+                // on every step, even if the directory listing called this a file.
+                let kind = s.symlink_metadata(&remote).await.map_err(err)?.file_type();
+                if kind.is_dir() {
                     for item in ease_core::list(&s, &remote).await.map_err(err)? {
                         valid(&item.name)?;
+                        if !item.dir && !item.regular {
+                            return Err("不支持链接或特殊文件".into());
+                        }
                         stack.push((local.join(&item.name), remote.clone(), item.name))
                     }
-                } else if meta.is_regular() {
+                    std::fs::create_dir(&local).map_err(err)?;
+                } else if kind.is_file() {
                     job.download(&s, &remote, &local).await.map_err(err)?;
                     count += 1
                 } else {
@@ -572,6 +577,62 @@ mod tests {
                 b"same"
             );
         }
+        // A failed child must not be reported as a successful folder, keep a
+        // temporary file, or tie up the host's next transfer.
+        let remote = root.join("remote");
+        let restricted = root.join("restricted");
+        std::fs::create_dir(&restricted).map_err(err)?;
+        std::fs::write(restricted.join("note.txt"), b"sample").map_err(err)?;
+        let denied = remote.join("deny-child");
+        std::fs::write(&denied, []).map_err(err)?;
+        let upload = Request {
+            id: "id".into(),
+            dir: "/".into(),
+            name: "restricted".into(),
+            token: grant(&state, vec![restricted], true)?.remove(0).token,
+            skip: false,
+        };
+        assert!(run(&state, upload.clone(), Channel::new(|_| Ok(())))
+            .await
+            .is_err());
+        std::fs::remove_file(denied).map_err(err)?;
+        assert_eq!(
+            std::fs::read_dir(remote.join("restricted"))
+                .map_err(err)?
+                .count(),
+            0
+        );
+        assert!(state.controls.lock().unwrap().is_empty());
+        let receipt = run(&state, upload, Channel::new(|_| Ok(()))).await?;
+        assert_eq!(receipt.count, 1);
+        assert_eq!(
+            std::fs::read(remote.join("restricted (1)").join("note.txt")).map_err(err)?,
+            b"sample"
+        );
+
+        let marker = remote.join("simulate-link");
+        std::fs::write(&marker, []).map_err(err)?;
+        std::fs::create_dir(remote.join("linked")).map_err(err)?;
+        std::fs::write(remote.join("linked").join("alias"), b"x").map_err(err)?;
+        let download = Request {
+            id: "id".into(),
+            dir: "/".into(),
+            name: "linked".into(),
+            token: grant(&state, vec![out.clone()], false)?.remove(0).token,
+            skip: false,
+        };
+        let failure = run(&state, download.clone(), Channel::new(|_| Ok(())))
+            .await
+            .unwrap_err();
+        std::fs::remove_file(marker).map_err(err)?;
+        assert!(failure.contains("不支持链接"), "{failure}");
+        assert!(!out.join("linked").join("alias").exists());
+        assert!(!state
+            .downloads
+            .lock()
+            .unwrap()
+            .contains_key(&download.token));
+        assert!(state.controls.lock().unwrap().is_empty());
         Ok(())
     }
     #[test]
