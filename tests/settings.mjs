@@ -381,3 +381,64 @@ await desktop(
   },
   { isMobile: true, hasTouch: true, viewport: { width: 320, height: 568 } },
 )
+
+await desktop(
+  async ({ page, press, click, dialog, files, row, pane }) => {
+    const { nav, flip, pref } = controls(page)
+    const toggle = () => flip('notifications')
+    await files()
+    await press('Control+,')
+    await nav('传输')
+    await toggle()
+    await dialog.getByText('系统通知不可用，保留应用内提醒').waitFor()
+    assert.equal(await pref('notifications').getByRole('switch').getAttribute('aria-checked'), 'false')
+    await page.evaluate(() => (window.permissionResult = 'granted'))
+    await toggle()
+    await pref('notifications').locator('[aria-checked=true]').waitFor()
+    await press('Escape')
+    await row('配置文件.txt').click()
+    await click('下载', pane(0))
+    await click('下载', dialog)
+    await page.waitForFunction(() => !!window.finishJob)
+    assert.equal(await page.evaluate(() => window.alerts.length), 0)
+    await page.locator('.ks-transfer').click()
+    await click('本批完成时提醒我', dialog)
+    await click('关闭弹窗', dialog)
+    await page.evaluate(() => window.finishJob({ name: '配置文件.txt', count: 1, skipped: false }))
+    await page.waitForFunction(() => window.alerts.length > 0)
+    assert.deepEqual(await page.evaluate(() => window.alerts.map((n) => [n.title, n.body])), [
+      ['EaseShell', '已完成 1'],
+    ])
+    await page.evaluate(() => window.alerts[0].onclick())
+    await dialog.locator('.batch-focus').first().waitFor()
+    assert.equal(await page.evaluate(() => window.alerts[0].closed), true)
+    await press('Escape')
+    await press('Control+,')
+    await nav('传输')
+    await toggle()
+    assert.equal(await pref('notifications').getByRole('switch').getAttribute('aria-checked'), 'false')
+    assert.equal(await page.evaluate(() => window.permissionRequests), 2)
+    console.log('Notification denial, explicit opt-in, redaction, return to watched batch and opt-out passed')
+  },
+  () => {
+    window.interactiveTransfer = true
+    window.permissionResult = 'denied'
+    window.permissionRequests = 0
+    window.alerts = []
+    window.Notification = class {
+      static permission = 'default'
+      static async requestPermission() {
+        window.permissionRequests++
+        return (this.permission = window.permissionResult)
+      }
+      constructor(title, { body }) {
+        this.title = title
+        this.body = body
+        window.alerts.push(this)
+      }
+      close() {
+        this.closed = true
+      }
+    }
+  },
+)

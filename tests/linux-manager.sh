@@ -55,14 +55,33 @@ timeout 3 xclip -selection clipboard -out -target TARGETS || true
 wait_file copy-ok
 xdotool key --clearmodifiers ctrl+x
 wait_file cut-ok
-xdotool key --clearmodifiers ctrl+l
-sleep .4
-xdotool type --delay 12 -- "$root/EaseResult"
-xdotool key Return
+if [[ "$manager" == nautilus ]]; then
+    # Use the manager's native folder opener. GTK 4 may leave Ctrl+L
+    # completion in a popover while the source view is marking items cut.
+    nautilus --new-window "$root/EaseResult" >> "$root/manager.log" 2>&1 &
+else
+    xdotool key --clearmodifiers ctrl+l
+    sleep .4
+    xdotool type --delay 12 -- "$root/EaseResult"
+    xdotool key Return
+fi
+destination=$(timeout 18 xdotool search --sync --onlyvisible --name EaseResult | head -1) || {
+    xdotool search --onlyvisible --name '.' getwindowname %@ || true
+    tail -n 12 "$root/manager.log"
+    exit 1
+}
+xdotool windowactivate --sync "$destination"
 sleep 1
-timeout 12 xdotool search --sync --onlyvisible --name EaseResult
+if [[ "$manager" == nautilus ]]; then
+    xdotool windowsize --sync "$destination" 1000 800
+    xdotool key Escape
+    xdotool mousemove --window "$destination" 630 450 click 1
+    sleep .5
+fi
+echo "Paste target: $(xdotool getactivewindow getwindowname)"
 touch "$root/ready"
 wait_file paste
+sleep .5
 xdotool key --clearmodifiers ctrl+v
 wait "$probe"
 echo "$manager clipboard copy, cut and reverse paste passed"
