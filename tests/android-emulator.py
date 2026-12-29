@@ -118,9 +118,23 @@ def verify_settings():
     wait_for(lambda: locate('终端预览', 'Terminal preview', 'demo@dev'))
     back()
     wait_for(lambda: locate('连接与会话', 'Connections', exact=True))
-    tap('主机', 'Hosts', exact=True)
-    wait_for(lambda: locate('添加主机', 'Add host'))
     print('Verified Android settings, terminal preview and native Back navigation')
+    # Prove a real change reaches SQLite. This is a fresh AVD and we have
+    # not imported any host or started a transfer at this point.
+    tap('English', exact=True)
+    wait_for(lambda: locate('Connections', exact=True))
+    tap('Hosts', exact=True)
+    wait_for(lambda: locate('Add host', exact=True))
+    adb('shell', 'am', 'force-stop', app)
+    adb('shell', 'am', 'start', '-W', '-n', app+'/.MainActivity')
+    wait_for(lambda: locate('Add host', exact=True))
+    tap('Settings', exact=True)
+    wait_for(lambda: locate('Connections', exact=True))
+    tap('简体中文', exact=True)
+    wait_for(lambda: locate('连接与会话', exact=True))
+    tap('主机', exact=True)
+    wait_for(lambda: locate('添加主机', exact=True))
+    print('Verified Android language persistence after process restart and a live switch back to Chinese')
 
 def save_document():
     seen=set()
