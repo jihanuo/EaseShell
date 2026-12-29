@@ -15,6 +15,15 @@ public static class EaseGesture {
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h,int x,int y,int w,int height,bool repaint);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder name, int length);
+  public static IntPtr DesktopAt(int x,int y) {
+    IntPtr root=GetAncestor(WindowFromPoint(new Point{X=x,Y=y}),2);
+    var name=new System.Text.StringBuilder(64);
+    GetClassName(root,name,name.Capacity);
+    if (name.ToString()!="Progman" && name.ToString()!="WorkerW")
+      throw new Exception("Expected a clear test desktop, found "+name);
+    return root;
+  }
   public static void Check(IntPtr h,int x,int y) {
     if (GetAncestor(WindowFromPoint(new Point{X=x,Y=y}),2)!=h)
       throw new Exception("Test window not under pointer at "+x+" "+y);
@@ -132,6 +141,20 @@ try {
     Assert-LocalTransfer $inputFile (Join-Path $sample 'logs')
     if(Test-Path -LiteralPath (Join-Path $sample 'local-drag.txt')){throw 'Incorrect remote directory'}
     Write-Host 'Dragged from Explorer onto a remote folder in WebView2 and verified actual bytes'
+    $null=[EaseWindowState]::ShowWindowAsync($eh,6)
+    Start-Sleep -Seconds 1
+    $desktopRoot=[EaseGesture]::DesktopAt($tx,$ty)
+    $desk=[Environment]::GetFolderPath('DesktopDirectory')
+    $deskName='data '+[guid]::NewGuid().ToString('N')+'.txt'
+    if(!$desk -or (Test-Path -LiteralPath (Join-Path $desk $deskName))){throw 'Test desktop destination unavailable'}
+    $deskFixture=Join-Path $sample $deskName
+    [IO.File]::WriteAllBytes($deskFixture,[byte[]](0,1,32,9,252,13,10))
+    Invoke-Button '刷新'
+    $row=Get-RemoteFixtureRow $deskName
+    Invoke-FixtureDrag $hwnd $row[0] $row[1] $desktopRoot $tx $ty $false
+    Invoke-Button '下载'
+    Assert-LocalTransfer $deskFixture $desk
+    Write-Host 'Dragged a remote file with spaces onto the Windows desktop and verified actual bytes'
 } finally {
     if($view -and $view.Document.Folder.Self.Path -eq $localView){$view.Quit()}
 }
