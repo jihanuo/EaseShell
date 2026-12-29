@@ -7,10 +7,17 @@ const titleZh = document.title
 const params = new URL(location.href)
 const byLanguage = (zh, en) => (english ? en : zh)
 let english = params.searchParams.get('lang') === 'en'
-let desk = 'workspace',
-  handset = 'files'
 const tabs = all('.scenes button')
 const modes = all('.modes button')
+// Only a choice that exists on this page can select a preview image.
+function readChoices(url) {
+  const choice = (buttons, key, fallback) => {
+    const requested = url.searchParams.get(key)
+    return buttons.some((button) => button.dataset[key] === requested) ? requested : fallback
+  }
+  return [choice(tabs, 'scene', 'workspace'), choice(modes, 'phone', 'files')]
+}
+let [desk, handset] = readChoices(params)
 const movie = one('#movie')
 const play = one('.play')
 const steps = all('.steps button')
@@ -131,16 +138,24 @@ function showPhone(value, animate = true) {
   one('#phone-detail').textContent = desc
 }
 function setUpChoices(buttons, key, select, surface, img) {
+  const choose = (button) => {
+    const value = button.dataset[key]
+    select(value)
+    const url = new URL(location.href)
+    url.searchParams.set(key, value)
+    url.hash = key === 'scene' ? 'workspace' : 'mobile'
+    history.replaceState(null, '', url)
+  }
   const move = (delta) => {
     const index = buttons.findIndex(
       (b) => b.getAttribute('aria-selected') === 'true' || b.getAttribute('aria-pressed') === 'true',
     )
     const t = buttons[(index + delta + buttons.length) % buttons.length]
-    select(t.dataset[key])
+    choose(t)
     return t
   }
   buttons.forEach((b) => {
-    b.addEventListener('click', () => select(b.dataset[key]))
+    b.addEventListener('click', () => choose(b))
     b.addEventListener('keydown', (e) => {
       const diff = {
         ArrowRight: 1,
@@ -378,9 +393,13 @@ one('#language').addEventListener('click', () => {
   localize()
 })
 addEventListener('popstate', () => {
-  const wantEnglish = new URL(location.href).searchParams.get('lang') === 'en'
-  if (english !== wantEnglish) {
+  const url = new URL(location.href)
+  const wantEnglish = url.searchParams.get('lang') === 'en'
+  const [scene, phoneView] = readChoices(url)
+  if (english !== wantEnglish || desk !== scene || handset !== phoneView) {
     english = wantEnglish
+    desk = scene
+    handset = phoneView
     localize()
   }
 })

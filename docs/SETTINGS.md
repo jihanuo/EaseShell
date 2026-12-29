@@ -1,6 +1,6 @@
 # EaseShell 设置指南
 
-[English](#english) · [v0.2 开发计划](V0.2_PRODUCT_AND_DEVELOPMENT.md) · [验收记录](VALIDATION.md)
+[English](#english) · [桌面设置预览](https://jihanuo.github.io/EaseShell/?scene=settings#workspace) · [手机设置预览](https://jihanuo.github.io/EaseShell/?phone=settings#mobile) · [v0.2 开发计划](V0.2_PRODUCT_AND_DEVELOPMENT.md) · [验收记录](VALIDATION.md)
 
 单击侧栏齿轮，或按 **Ctrl+,**（macOS 为 **⌘,**）打开设置。侧栏折叠时可用快捷键或命令面板。按 **Ctrl+F** 搜索设置，中文、英文或选项名都能找到对应控件。按 Esc 先清空搜索或取消重置，再按一次回到原工作区。
 
@@ -70,4 +70,4 @@ Open **Settings** from the sidebar, press **Ctrl+,** or use **⌘,** on macOS. S
 
 Connection options take effect the next time you connect. Lowering the scrollback limit can discard old output. Copy on selection replaces the system clipboard. Right-click paste still asks before sending multiline text. Use Shift + right-click for the menu.
 
-[Desktop preview](../site/images/settings-en.png) · [Mobile preview](../site/images/phone-settings-en.png) · [Interaction tests](../tests/settings.mjs) · [Storage tests](../src-tauri/src/storage/behavior.rs)
+[Desktop preview](https://jihanuo.github.io/EaseShell/?lang=en&scene=settings#workspace) · [Mobile preview](https://jihanuo.github.io/EaseShell/?lang=en&phone=settings#mobile) · [Interaction tests](../tests/settings.mjs) · [Storage tests](../src-tauri/src/storage/behavior.rs)
