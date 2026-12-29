@@ -1,0 +1,22 @@
+WEBVTT
+
+00:00:00.268 --> 00:00:03.131
+Double-click a saved host to open a terminal
+
+00:00:03.131 --> 00:00:05.373
+Open files beside the terminal
+
+00:00:05.373 --> 00:00:11.689
+Drop the script and CSV into the remote folder
+
+00:00:11.689 --> 00:00:15.716
+Run the script in the same workspace
+
+00:00:15.716 --> 00:00:20.376
+Refresh the list and double-click to review the report
+
+00:00:20.376 --> 00:00:23.713
+Download the report to a local folder
+
+00:00:23.713 --> 00:00:25.876
+Done. Your shell and folder are right where you left them.
