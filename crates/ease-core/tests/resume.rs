@@ -59,6 +59,11 @@ async fn pause_and_verify() -> Result<()> {
     for change_src in [true, false] {
         ticks.store(false, Ordering::SeqCst);
         fs::write(&local, &bytes)?;
+        // An interrupted operation may have left a different temporary file.
+        let before: Vec<_> = fs::read_dir(&root)?
+            .flatten()
+            .map(|entry| entry.path())
+            .collect();
         let tamper = async {
             tokio::time::timeout(std::time::Duration::from_secs(6), paused.notified()).await?;
             let file = if change_src {
@@ -67,7 +72,7 @@ async fn pause_and_verify() -> Result<()> {
                 fs::read_dir(&root)?
                     .flatten()
                     .map(|f| f.path())
-                    .find(|p| p.extension().is_some_and(|v| v == "part"))
+                    .find(|p| !before.contains(p) && p.extension().is_some_and(|v| v == "part"))
                     .unwrap()
             };
             use std::io::Write;

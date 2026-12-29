@@ -87,7 +87,9 @@ async fn remote_editor() -> Result<()> {
     fs::write(root.join("offline"), [])?;
     let started = std::time::Instant::now();
     let interrupted =
-        tokio::time::timeout(std::time::Duration::from_secs(25), save(&s, path, &pending)).await?;
+        tokio::time::timeout(std::time::Duration::from_secs(25), save(&s, path, &pending)).await;
+    fs::remove_file(root.join("offline"))?;
+    let interrupted = interrupted?;
     assert!(interrupted.is_err());
     println!("Disconnected save returned in {:?}", started.elapsed());
     assert_eq!(fs::read(&p)?, b"baseline");

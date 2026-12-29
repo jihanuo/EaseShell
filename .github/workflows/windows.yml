@@ -45,7 +45,8 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings
       - run: cargo test --locked --workspace --features custom-protocol
       - run: python tests/loopback.py cargo test --locked -p ease-core --test loopback -- --include-ignored --test-threads=1
-      - run: python tests/loopback.py cargo test --locked -p ease-core --test edit --test resume --lib -- --ignored
+      - run: python tests/loopback.py cargo test --locked -p ease-core --test edit -- --ignored
+      - run: python tests/loopback.py cargo test --locked -p ease-core --test resume --lib -- --ignored
       - run: python tests/loopback.py cargo test --locked -p easeshell --features custom-protocol -- --ignored
       - run: cargo build --locked -p easeshell --features custom-protocol
   desktop:
@@ -77,4 +78,5 @@ jobs:
       - run: cargo build --locked -p easeshell --features custom-protocol
       - run: cargo test --locked --workspace --features custom-protocol
       - run: python tests/loopback.py cargo test --locked -p ease-core --test loopback -- --include-ignored --test-threads=1
-      - run: python tests/loopback.py cargo test --locked -p ease-core --test edit --test resume --lib -- --ignored
+      - run: python tests/loopback.py cargo test --locked -p ease-core --test edit -- --ignored
+      - run: python tests/loopback.py cargo test --locked -p ease-core --test resume --lib -- --ignored
