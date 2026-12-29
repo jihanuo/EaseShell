@@ -1,0 +1,171 @@
+import { shortcut, confirmPaste, preview, decodeFrame, inputQueue } from '../src/terminal.ts'
+import test from 'node:test'
+import { terminalDirectory, folderCommand, nextJob, destination, endpoint } from '../src/workspace.ts'
+test('connection addresses accept SSH destinations and reject passwords, paths and options', () => {
+  assert.deepEqual(destination('ssh://demo@host.example:2022'), {
+    address: 'host.example',
+    user: 'demo',
+    port: 2022,
+  })
+  const ipv6 = destination('user@[2001:db8::1]:2200')
+  assert.equal(endpoint(ipv6), 'user@[2001:db8::1]:2200')
+  assert.equal(destination('::1').address, '::1')
+  for (const invalid of [
+    'ssh://me:pass@host',
+    'user@host:0',
+    '-bad',
+    'user@x@y',
+    'user@host:99999',
+    'ssh://host/path',
+    'ssh user@host',
+    'ssh://[::bad::]',
+    '-p 22 host',
+  ])
+    assert.equal(destination(invalid), undefined, invalid)
+})
+test('parallel queue respects per-host ordering, paused jobs and the session limit', () => {
+  const q = ['a', 'c', 'b', 'b'].map((owner) => ({ owner, state: '排队中' }))
+  q[1].state = '已挂起'
+  const running = new Set(['a'])
+  assert.equal(nextJob(q, running, 1), undefined)
+  assert.equal(nextJob(q, running, 2), q[2])
+  running.add('b')
+  assert.equal(nextJob(q, running, 3), undefined)
+  q[1].state = '排队中'
+  assert.equal(nextJob(q, running, 3), q[1])
+  for (const state of ['已挂起', '已暂停', '正在校验', '正在暂停']) assert.ok(pending({ state }))
+})
+test('directory reports must be local to the session and commands remain quoted', () => {
+  assert.equal(terminalDirectory('file://BOX/home/a%20b/', 'box'), '/home/a b')
+  assert.equal(terminalDirectory('file:///', 'box'), '/')
+  assert.equal(terminalDirectory('file://[::1]/srv', '::1'), '/srv')
+  for (const uri of [
+    'file://other/home',
+    'file://box@other/home',
+    'file:///a%00b',
+    'file:///bad%',
+    'file:///a%0ab',
+    'file:///a/../b',
+    'file:relative',
+    'file:////share',
+    'http://box/dir',
+  ])
+    assert.equal(terminalDirectory(uri, 'box'), '')
+  assert.equal(folderCommand("/a'b"), "cd -- '/a'\\''b'")
+  assert.equal(folderCommand('/dir\nnext'), '')
+})
+import assert from 'node:assert/strict'
+import { available, folderState, join, pending, format } from '../src/workspace.ts'
+import { terminalThemes, terminalScheme, themeId } from '../src/terminalThemes.ts'
+test('terminal presets have full ANSI palettes and readable default text', () => {
+  const ids = new Set(terminalThemes.map((t) => t.id))
+  assert.equal(ids.size, terminalThemes.length)
+  assert.equal(themeId('unknown'), 'auto')
+  assert.equal(terminalScheme('auto', true).id, 'ease-dark')
+  assert.equal(terminalScheme('auto', false).id, 'ease-light')
+  function luminance(hex) {
+    const rgb = hex
+      .slice(1)
+      .match(/../g)
+      .map((x) => Number.parseInt(x, 16) / 255)
+    const [r, g, b] = rgb.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    return r * 0.2126 + g * 0.7152 + b * 0.0722
+  }
+  function contrast(x, y) {
+    const [low, high] = [luminance(x), luminance(y)].sort((a, b) => a - b)
+    return (high + 0.05) / (low + 0.05)
+  }
+  for (const theme of terminalThemes) {
+    const { colors: c, id } = theme
+    assert.match(id, /^[a-z-]{1,48}$/)
+    assert.equal(terminalScheme(id, !theme.dark), theme)
+    for (const color of ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white']) {
+      assert.match(c[color], /^#[0-9a-f]{6}$/)
+      assert.match(c['bright' + color[0].toUpperCase() + color.slice(1)], /^#[0-9a-f]{6}$/)
+    }
+    assert.ok(contrast(c.foreground, c.background) >= 4.5, id)
+    assert.ok(contrast(c.selectionForeground, c.selectionBackground) >= 4.5, id)
+    assert.ok(contrast(c.cursor, c.background) >= 3, id)
+  }
+})
+test('independent directory navigation and selection', () => {
+  const a = folderState(),
+    b = folderState()
+  a.past.push('/tmp')
+  a.selected.push('same.txt')
+  assert.deepEqual(b.past, [])
+  assert.deepEqual(b.selected, [])
+  assert.equal(join('/', '中文 文件.txt'), '/中文 文件.txt')
+})
+test('keep both also reserves names within a batch', () => {
+  const names = new Set(['x.csv', 'x (1).csv', '.env'])
+  assert.equal(available('x.csv', names), 'x (2).csv')
+  assert.equal(available('x.csv', names), 'x (3).csv')
+  assert.equal(available('.env', names), '.env (1)')
+})
+test('progress and empty files', () => {
+  assert.equal(format(0), '0 B')
+  assert.equal(format(null), '—')
+  assert.ok(pending({ state: '正在取消' }))
+  assert.ok(!pending({ state: '结果待核对' }))
+})
+
+test('Ctrl+C, Ctrl+V, Ctrl+K, IME and AltGr stay with xterm', () => {
+  for (const key of ['c', 'v', 'k', 'f']) assert.equal(shortcut({ ctrlKey: true, key }), undefined)
+  const hot = { ctrlKey: true, shiftKey: true, key: 'C' }
+  assert.equal(shortcut(hot), 'copy')
+  assert.equal(shortcut({ ...hot, key: 'v' }), 'paste')
+  assert.equal(shortcut({ ...hot, key: 'F' }), 'search')
+  for (const override of [{ altKey: true }, { isComposing: true }, { keyCode: 229 }])
+    assert.equal(shortcut({ ...hot, ...override }), undefined)
+})
+test('paste review includes trailing newline and escaped control characters', () => {
+  assert.equal(confirmPaste('中文 🙂'), false)
+  for (const text of ['a\r', 'b\n', 'c\r\nd', '\t', '\x1b[201~', 'a\0b', '\x03'])
+    assert.ok(confirmPaste(text))
+  assert.equal(preview('a\r\nb\x1b'), 'a↵\nb\\u001b')
+})
+test('frame sequence and EOF are explicit', () => {
+  const raw = new Uint8Array([1, 0, 0, 0, 7, 8]).buffer
+  assert.deepEqual([...decodeFrame(raw, 1)], [7, 8])
+  assert.throws(() => decodeFrame(raw, 2))
+  assert.throws(() => decodeFrame(raw.slice(0, 3), 1))
+  assert.equal(decodeFrame(raw.slice(0, 4), 1).length, 0)
+})
+test('input stays ordered and coalesces adjacent resizes only', async () => {
+  const sent = []
+  const queue = inputQueue(async (seq, action) => {
+    sent.push([seq, action])
+  }, assert.fail)
+  queue.send({ text: '中文' })
+  queue.send({ size: [80, 20] })
+  queue.send({ size: [90, 30] })
+  queue.send({ text: '\x03' })
+  queue.send({ size: [100, 40] })
+  await new Promise(setImmediate)
+  assert.deepEqual(sent, [
+    [1, { text: '中文' }],
+    [2, { size: [90, 30] }],
+    [3, { text: '\x03' }],
+    [4, { size: [100, 40] }],
+  ])
+})
+test('disconnect discards queued input and reconnect starts with no history', async () => {
+  const sent = []
+  const writer = async (seq, action) => {
+    sent.push([seq, action.text])
+  }
+  const old = inputQueue(writer, assert.fail)
+  old.send({ text: 'once' })
+  old.send({ text: 'never' })
+  old.close()
+  old.send({ text: 'late' })
+  const fresh = inputQueue(writer, assert.fail)
+  await new Promise(setImmediate)
+  assert.deepEqual(sent, [[1, 'once']])
+  fresh.send({ text: 'new' })
+  assert.deepEqual(sent, [
+    [1, 'once'],
+    [1, 'new'],
+  ])
+})

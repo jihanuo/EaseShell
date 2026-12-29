@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8" />
+<div class="ks-view" id="root" style="height: 100vh"></div>
+<script type="module">
+  import { createApp, h, ref } from 'vue'
+  import { mockIPC } from '@tauri-apps/api/mocks'
+  import Pane from '../src/TerminalPane.vue'
+  import '../src/theme.css'
+  import '@xterm/xterm/css/xterm.css'
+  import '../src/style.css'
+  // Never read or replace the operating system clipboard during tests.
+  window.clip = ''
+  Object.defineProperty(navigator, 'clipboard', {
+    value: {
+      readText: async () => window.clip,
+      writeText: async (text) => {
+        window.clip = text
+      },
+    },
+  })
+  const visible = ref(true)
+  window.setVisible = (v) => {
+    visible.value = v
+  }
+  window.sent = []
+  const tab = ref('t1')
+  window.reconnect = () => {
+    window.lateFrame = window.draw
+    tab.value = 't2'
+  }
+  mockIPC(async (cmd, args) => {
+    if (cmd === 'terminal') {
+      let seq = 0
+      window.draw = (text) => {
+        const bytes = new TextEncoder().encode(text)
+        const frame = new Uint8Array(4 + bytes.length)
+        frame.set(bytes, 4)
+        new DataView(frame.buffer).setUint32(0, ++seq, true)
+        args.output.onmessage(frame.buffer)
+      }
+    }
+    if (cmd === 'input' && args.action.text) window.sent.push(args.action.text)
+  })
+  createApp({
+    render: () =>
+      h(Pane, {
+        id: 'test',
+        key: tab.value,
+        tab: tab.value,
+        name: 'test',
+        address: 'test',
+        visible: visible.value,
+        blocked: false,
+      }),
+  }).mount('#root')
+</script>

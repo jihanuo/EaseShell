@@ -1,0 +1,347 @@
+use anyhow::{ensure, Result};
+use ease_core::*;
+use std::{
+    env,
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+};
+use tokio::time::{timeout, Duration};
+#[tokio::test]
+#[ignore = "launch via tests/loopback.py"]
+async fn file_actions() -> Result<()> {
+    use operations::{apply, Action::*, Change};
+    let session = Session::login(
+        "127.0.0.1",
+        env::var("EASE_PORT")?.parse()?,
+        "demo",
+        env::var("EASE_FP")?,
+        env::var("EASE_PASSWORD")?,
+        None,
+    )
+    .await?;
+    let s = session.sftp().await?;
+    let t = Transfer {
+        pause: None,
+        cancel: &AtomicBool::new(false),
+        progress: &|_, _| {},
+    };
+    s.create_dir("/ops").await?;
+    let mut c = Change {
+        action: Create,
+        dir: "/ops".into(),
+        items: vec![],
+        name: "../bad".into(),
+        destination: "/ops".into(),
+        mode: "".into(),
+    };
+    assert!(apply(&s, &c, &t).await.is_err());
+    c.name = "测试 1.txt".into();
+    apply(&s, &c, &t).await?;
+    assert!(apply(&s, &c, &t).await.is_err());
+    c.items = list(&s, "/ops").await?;
+    s.write("/ops/测试 1.txt", &vec![42u8; 130000]).await?;
+    c.action = Remove;
+    assert!(apply(&s, &c, &t).await.is_err());
+    c.items = list(&s, "/ops").await?;
+    c.action = Rename;
+    c.name = "one".into();
+    apply(&s, &c, &t).await?;
+    c.items = list(&s, "/ops").await?;
+    c.action = Chmod;
+    c.mode = "888".into();
+    assert!(apply(&s, &c, &t).await.is_err());
+    for mode in ["444", "666"] {
+        c.mode = mode.into();
+        apply(&s, &c, &t).await?;
+        c.items = list(&s, "/ops").await?;
+    }
+    c.action = Copy;
+    c.name = "two".into();
+    let stop = AtomicBool::new(false);
+    let cancel_copy = Transfer {
+        pause: None,
+        cancel: &stop,
+        progress: &|_, _| stop.store(true, Ordering::Relaxed),
+    };
+    assert!(apply(&s, &c, &cancel_copy)
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("取消"));
+    assert_eq!(list(&s, "/ops").await?.len(), 1);
+    apply(&s, &c, &t).await?;
+    assert!(apply(&s, &c, &t).await.is_err());
+    assert_eq!(s.read("/ops/two").await?, vec![42u8; 130000]);
+    s.create_dir("/dst").await?;
+    c.items = list(&s, "/ops").await?;
+    c.action = Move;
+    c.destination = "/dst".into();
+    use tokio::io::AsyncWriteExt;
+    let mut existing = s.create("/dst/two").await?;
+    existing.write_all(b"keep").await?;
+    existing.shutdown().await?;
+    assert!(apply(&s, &c, &t).await.is_err());
+    assert_eq!(s.read("/dst/two").await?, b"keep");
+    assert_eq!(list(&s, "/ops").await?.len(), 2);
+    s.remove_file("/dst/two").await?;
+    apply(&s, &c, &t).await?;
+    assert!(list(&s, "/ops").await?.is_empty());
+    c.dir = "/".into();
+    c.items = list(&s, "/")
+        .await?
+        .into_iter()
+        .filter(|e| e.name == "dst")
+        .collect();
+    c.action = Remove;
+    assert!(apply(&s, &c, &t).await.is_err());
+    c.action = Copy;
+    assert!(apply(&s, &c, &t).await.is_err());
+    c.destination = "/ops".into();
+    c.name = "copy".into();
+    apply(&s, &c, &t).await?;
+    assert_eq!(s.read("/ops/copy/one").await?, vec![42u8; 130000]);
+    c.action = Remove;
+    c.dir = "/dst".into();
+    c.items = list(&s, "/dst").await?;
+    apply(&s, &c, &t).await?;
+    assert!(list(&s, "/dst").await?.is_empty());
+    c.dir = "/".into();
+    c.items = list(&s, "/")
+        .await?
+        .into_iter()
+        .filter(|e| e.name == "dst")
+        .collect();
+    apply(&s, &c, &t).await?;
+    s.close().await?;
+    session.disconnect().await?;
+    Ok(())
+}
+
+async fn latency(term: &mut Pty, label: &str) -> Result<()> {
+    let mut times = Vec::new();
+    for n in 0..200 {
+        let token = format!("check{n}!");
+        let start = std::time::Instant::now();
+        term.data(format!("{token}\r").as_bytes()).await?;
+        let mut response = String::new();
+        while let Some(msg) = term.wait().await {
+            if let Frame::Data { data } = msg {
+                response.push_str(&String::from_utf8_lossy(&data));
+                if response.contains(&format!("received {token}")) {
+                    break;
+                }
+            }
+        }
+        ensure!(response.contains(&format!("received {token}")));
+        times.push(start.elapsed().as_micros());
+    }
+    times.sort();
+    println!("{label} 200 samples p95={} us", times[189]);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "launch via tests/loopback.py"]
+async fn loopback() -> Result<()> {
+    timeout(Duration::from_secs(300), run()).await?
+}
+async fn run() -> Result<()> {
+    let host = "127.0.0.1";
+    let port = env::var("EASE_PORT")?.parse()?;
+    let password = env::var("EASE_PASSWORD")?;
+    let root = PathBuf::from(env::var("EASE_TMP")?);
+    let pin = probe(host, port).await?;
+    ensure!(pin == env::var("EASE_FP")?);
+    assert!(
+        Session::login(host, port, "demo", "wrong".into(), password.clone(), None)
+            .await
+            .is_err()
+    );
+    let k = PathBuf::from(env::var("EASE_KEY")?);
+    let keyed = Session::login(host, port, "demo", pin.clone(), password.clone(), Some(&k)).await?;
+    keyed.disconnect().await?;
+    let ssh = Session::login(host, port, "demo", pin.clone(), password.clone(), None).await?;
+    let mut term = ssh.shell(100, 30).await?;
+    term.window_change(80, 24, 0, 0).await?;
+    term.data(&b"ping\r"[..]).await?;
+    let mut output = String::new();
+    timeout(Duration::from_secs(8), async {
+        while let Some(msg) = term.wait().await {
+            if let Frame::Data { data } = msg {
+                output.push_str(&String::from_utf8_lossy(&data));
+                if output.contains("received ping") {
+                    break;
+                }
+            }
+        }
+    })
+    .await?;
+    ensure!(output.contains("received ping"));
+    let s = ssh.sftp().await?;
+    let dir = s.canonicalize(".").await?;
+    ensure!(list(&s, &dir)
+        .await?
+        .iter()
+        .any(|e| e.name == "welcome.txt"));
+    if env::var("EASE_LARGE").as_deref() == Ok("1") {
+        use std::io::Write;
+        let source = root.join("big-source");
+        let mut f = std::fs::File::create(&source)?;
+        let mut block = vec![0x53; 1024 * 1024];
+        for i in 0..1024u32 {
+            block[..4].copy_from_slice(&i.to_le_bytes());
+            f.write_all(&block)?;
+        }
+        drop(f);
+        let flag = AtomicBool::new(false);
+        let ready = tokio::sync::Notify::new();
+        let tick = |n: u64, _: u64| {
+            if n == 65536 {
+                ready.notify_one()
+            }
+            if n.is_multiple_of(128 * 1024 * 1024) {
+                println!("{} MiB", n >> 20)
+            }
+        };
+        let big = Transfer {
+            pause: None,
+            cancel: &flag,
+            progress: &tick,
+        };
+        latency(&mut term, "idle").await?;
+        let start = std::time::Instant::now();
+        let echo = async {
+            ready.notified().await;
+            latency(&mut term, "upload").await?;
+            term.data(&b"active\r"[..]).await?;
+            let mut text = String::new();
+            while let Some(msg) = term.wait().await {
+                if let Frame::Data { data } = msg {
+                    text.push_str(&String::from_utf8_lossy(&data));
+                    if text.contains("received active") {
+                        println!("PTY responsive during upload");
+                        return Ok::<_, anyhow::Error>(());
+                    }
+                }
+            }
+            anyhow::bail!("no concurrent PTY response")
+        };
+        tokio::try_join!(big.upload(&s, &source, &dir, "big.bin"), async {
+            timeout(Duration::from_secs(10), echo).await?
+        })?;
+        println!("upload {:.2} MiB/s", 1024. / start.elapsed().as_secs_f64());
+        let start = std::time::Instant::now();
+        big.download(&s, &child(&dir, "big.bin")?, &root.join("big-copy"))
+            .await?;
+        println!(
+            "download {:.2} MiB/s",
+            1024. / start.elapsed().as_secs_f64()
+        );
+    }
+    #[cfg(windows)]
+    {
+        let sample = std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-Command",
+                &format!("(Get-Process -Id {}).PeakWorkingSet64", std::process::id()),
+            ])
+            .output()?;
+        println!(
+            "Core peak working set bytes: {}",
+            String::from_utf8_lossy(&sample.stdout)
+        );
+    }
+    term.close().await?;
+    let cancel = AtomicBool::new(false);
+    let transfer = Transfer {
+        pause: None,
+        cancel: &cancel,
+        progress: &|_, _| {},
+    };
+    let path = root.join("data");
+    for (name, n) in [("empty", 0), ("中文 ' 1.bin", 2 * 1024 * 1024 + 7)] {
+        let data: Vec<_> = (0..n).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&path, &data)?;
+        transfer.upload(&s, &path, &dir, name).await?;
+        assert!(transfer.upload(&s, &path, &dir, name).await.is_err());
+        let dest = root.join(name);
+        transfer.download(&s, &child(&dir, name)?, &dest).await?;
+        assert!(transfer
+            .download(&s, &child(&dir, name)?, &dest)
+            .await
+            .is_err());
+        assert_eq!(std::fs::read(&dest)?, data);
+    }
+    let other = Session::login(
+        host,
+        env::var("EASE_SECOND_PORT")?.parse()?,
+        "demo",
+        env::var("EASE_SECOND_PIN")?,
+        password.clone(),
+        None,
+    )
+    .await?;
+    let b = other.sftp().await?;
+    let source_b = root.join("second-source");
+    std::fs::write(&source_b, b"second")?;
+    tokio::try_join!(
+        transfer.upload(&s, &path, &dir, "same.bin"),
+        transfer.upload(&b, &source_b, &dir, "same.bin")
+    )?;
+    ensure!(std::fs::read(root.join("remote/same.bin"))? == std::fs::read(&path)?);
+    ensure!(std::fs::read(root.join("other/same.bin"))? == b"second");
+    other.disconnect().await?;
+    println!("Two distinct hosts with identical destination paths stayed isolated");
+    let abort = Transfer {
+        pause: None,
+        cancel: &cancel,
+        progress: &|_, _| cancel.store(true, Ordering::Relaxed),
+    };
+    assert!(abort.upload(&s, &path, &dir, "cancel.bin").await.is_err());
+    ensure!(cancel.load(Ordering::Relaxed));
+    ensure!(!list(&s, &dir)
+        .await?
+        .iter()
+        .any(|e| e.name == "cancel.bin" || e.name.ends_with(".part")));
+    cancel.store(false, Ordering::Relaxed);
+    let remote = root.join("remote");
+    std::fs::write(remote.join("full"), [])?;
+    ensure!(transfer.upload(&s, &path, &dir, "full.bin").await.is_err());
+    std::fs::remove_file(remote.join("full"))?;
+    ensure!(!remote.join("full.bin").exists());
+    println!("Simulated storage full passed");
+    let missing_ack = transfer
+        .upload(&s, &path, &dir, "lost-confirmation.bin")
+        .await
+        .unwrap_err();
+    ensure!(missing_ack.to_string().contains("核对"));
+    ensure!(std::fs::read(root.join("remote/lost-confirmation.bin"))? == std::fs::read(&path)?);
+    println!("Lost commit acknowledgement reported for manual verification");
+    println!("Disconnect test on same SSH connection started");
+    let s = ssh.sftp().await?;
+    std::fs::write(remote.join("offline"), [])?;
+    let failure = timeout(
+        Duration::from_secs(55),
+        transfer.upload(&s, &path, &dir, "broken.bin"),
+    )
+    .await?
+    .unwrap_err();
+    println!("Interrupted upload returned: {failure}");
+    std::fs::remove_file(remote.join("offline"))?;
+    ensure!(!remote.join("broken.bin").exists());
+    let fresh = Session::login(host, port, "demo", pin, password, None).await?;
+    let fs = fresh.sftp().await?;
+    transfer.upload(&fs, &path, &dir, "broken.bin").await?;
+    ensure!(std::fs::read(remote.join("broken.bin"))? == std::fs::read(path)?);
+    println!("Disconnect and explicit fresh retry passed");
+    fresh.disconnect().await?;
+    Ok(())
+}
+#[test]
+fn paths() {
+    for bad in ["", "..", ".", "a/b", "a\\b", "a\0b"] {
+        assert!(child("/", bad).is_err())
+    }
+    assert_eq!(child("/", "日志").unwrap(), "/日志")
+}

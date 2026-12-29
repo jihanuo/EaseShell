@@ -1,0 +1,34 @@
+{
+  "name": "easeshell",
+  "private": true,
+  "version": "0.1.0-alpha.1",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "tauri": "tauri",
+    "check": "prettier --check src tests/workspace.test.mjs tests/terminal.mjs tests/terminal.html tests/files.mjs tests/layout.mjs tests/editor.mjs tests/profiles.mjs tests/transfer.mjs tests/workbench.mjs tests/files.html && node --experimental-strip-types --test tests/workspace.test.mjs",
+    "format": "prettier --write src tests/workspace.test.mjs tests/terminal.mjs tests/terminal.html tests/files.mjs tests/layout.mjs tests/editor.mjs tests/profiles.mjs tests/transfer.mjs tests/workbench.mjs tests/files.html",
+    "test:files": "node tests/files.mjs",
+    "test:terminal": "node tests/terminal.mjs"
+  },
+  "dependencies": {
+    "@lucide/vue": "1.96.0",
+    "@tauri-apps/api": "^2",
+    "@xterm/addon-fit": "^0.11",
+    "@xterm/addon-search": "^0.16.0",
+    "@xterm/xterm": "^6",
+    "reka-ui": "2.13.1",
+    "vue": "3.5.48"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@vitejs/plugin-vue": "6.1.2",
+    "playwright-core": "^1.66.1",
+    "prettier": "^3.10.3",
+    "typescript": "~5.9.3",
+    "vite": "8.4.6",
+    "vue-tsc": "^3"
+  }
+}

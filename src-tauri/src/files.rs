@@ -1,0 +1,584 @@
+use super::{err, App, R};
+use ease_core::{child, Transfer};
+use serde::Serialize;
+use std::{
+    path::{Path, PathBuf},
+    sync::{atomic::AtomicBool, Arc},
+    time::{Duration, Instant},
+};
+use tauri::{ipc::Channel, Emitter, State};
+#[derive(Clone)]
+pub struct Grant {
+    path: PathBuf,
+    upload: bool,
+    issued: Instant,
+    target: Option<(String, String, String)>,
+}
+#[derive(Clone, Serialize)]
+pub struct Choice {
+    token: String,
+    name: String,
+    dir: bool,
+    size: u64,
+    modified: Option<u64>,
+}
+fn local_name(p: &Path) -> R<String> {
+    let n = p
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("不支持此文件名")?;
+    valid(n)?;
+    Ok(n.to_string())
+}
+fn valid(n: &str) -> R<()> {
+    child("/", n).map_err(err)?;
+    let base = n
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
+    if n.contains([':', '*', '?', '"', '|', '<', '>'])
+        || n.contains(char::is_control)
+        || n.ends_with([' ', '.'])
+        || matches!(
+            base.as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+        )
+        || ((base.starts_with("COM") || base.starts_with("LPT")) && base.chars().count() == 4)
+    {
+        return Err("文件名不适合本地保存".into());
+    }
+    Ok(())
+}
+fn inspect(p: &Path) -> R<std::fs::Metadata> {
+    let m = p.symlink_metadata().map_err(err)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if m.file_attributes() & 0x400 != 0 {
+            return Err("跳过重解析点".into());
+        }
+    }
+    if !m.is_file() && !m.is_dir() {
+        return Err("不支持链接或特殊文件".into());
+    }
+    Ok(m)
+}
+fn grant(state: &App, paths: Vec<PathBuf>, upload: bool) -> R<Vec<Choice>> {
+    let mut table = state.grants.lock().map_err(err)?;
+    table.retain(|_, g| g.issued.elapsed() < Duration::from_secs(3600));
+    let mut items = Vec::new();
+    for path in paths {
+        let name = if upload {
+            local_name(&path)?
+        } else {
+            path.to_string_lossy().into_owned()
+        };
+        let meta = if upload { Some(inspect(&path)?) } else { None };
+        let token = uuid::Uuid::new_v4().to_string();
+        table.insert(
+            token.clone(),
+            Grant {
+                path,
+                upload,
+                issued: Instant::now(),
+                target: None,
+            },
+        );
+        items.push(Choice {
+            token,
+            name,
+            dir: meta.as_ref().is_some_and(|m| m.is_dir()),
+            modified: meta
+                .as_ref()
+                .and_then(|m| m.modified().ok())
+                .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|t| t.as_secs()),
+            size: meta.map_or(0, |m| m.len()),
+        });
+    }
+    Ok(items)
+}
+pub fn drag(window: &tauri::Window, state: &App, e: &tauri::DragDropEvent) {
+    let (pos, paths) = match e {
+        tauri::DragDropEvent::Enter { paths, position } => {
+            let _ = window.emit("ease-enter", paths.len());
+            (position, None)
+        }
+        tauri::DragDropEvent::Over { position } => (position, None),
+        tauri::DragDropEvent::Drop { paths, position } => (position, Some(paths.clone())),
+        _ => {
+            let _ = window.emit("ease-leave", ());
+            return;
+        }
+    };
+    let scale = window.scale_factor().unwrap_or(1.);
+    let items = paths.map(|p| grant(state, p, true));
+    let _ = window.emit("ease-drag", (pos.x / scale, pos.y / scale, items));
+}
+#[cfg(windows)]
+#[tauri::command]
+pub async fn drop_target(state: State<'_, App>, count: usize) -> R<Vec<Choice>> {
+    if !(1..=4096).contains(&count) {
+        return Err("一次最多下载 4096 项".into());
+    }
+    let folder = crate::desktop::destination().await?;
+    grant(&state, vec![folder; count], false)
+}
+#[cfg(windows)]
+#[tauri::command]
+pub fn paste_files(window: tauri::Window, state: State<App>) -> R<Vec<Choice>> {
+    grant(
+        &state,
+        crate::desktop::pasted(window.hwnd().map_err(err)?)?,
+        true,
+    )
+}
+#[tauri::command]
+pub async fn choose(
+    state: State<'_, App>,
+    db: State<'_, super::Store>,
+    kind: String,
+    count: usize,
+) -> R<Vec<Choice>> {
+    let title = match (kind.as_str(), db.english()) {
+        ("upload", true) => "Choose files to upload",
+        ("upload", false) => "选择要上传的文件",
+        ("folder", true) => "Choose a folder to upload",
+        ("folder", false) => "选择要上传的文件夹",
+        ("download", true) => "Choose a download folder",
+        ("download", false) => "选择下载位置",
+        _ => return Err("无效操作".into()),
+    };
+    let picker = rfd::AsyncFileDialog::new().set_title(title);
+    let paths: Vec<PathBuf> = if kind == "upload" {
+        picker
+            .pick_files()
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|f| f.path().to_owned())
+            .collect()
+    } else {
+        picker
+            .pick_folder()
+            .await
+            .into_iter()
+            .map(|f| f.path().to_owned())
+            .collect()
+    };
+    let paths = if kind == "download" {
+        paths.into_iter().cycle().take(count.min(4096)).collect()
+    } else {
+        paths
+    };
+    grant(&state, paths, kind != "download")
+}
+#[tauri::command]
+pub fn release(state: State<App>, token: String) {
+    state.grants.lock().unwrap().remove(&token);
+    state.downloads.lock().unwrap().remove(&token);
+}
+
+#[derive(Serialize)]
+pub struct Existing {
+    name: String,
+    dir: bool,
+    size: Option<u64>,
+    modified: Option<u64>,
+}
+
+#[tauri::command]
+pub fn conflicts(state: State<App>, token: String, names: Vec<String>) -> R<Vec<Existing>> {
+    let g = state
+        .grants
+        .lock()
+        .map_err(err)?
+        .get(&token)
+        .cloned()
+        .ok_or("授权已过期")?;
+    if g.upload || g.issued.elapsed() > Duration::from_secs(3600) {
+        return Err("请选择下载目录".into());
+    }
+    let mut hits = Vec::new();
+    for name in names {
+        valid(&name)?;
+        match g.path.join(&name).symlink_metadata() {
+            Ok(m) => hits.push(Existing {
+                name,
+                dir: m.is_dir(),
+                size: m.is_file().then_some(m.len()),
+                modified: m
+                    .modified()
+                    .ok()
+                    .and_then(|v| v.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|v| v.as_secs()),
+            }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(err(e)),
+        }
+    }
+    Ok(hits)
+}
+
+#[tauri::command]
+pub fn reveal(state: State<App>, token: String) -> R<()> {
+    let downloaded = state
+        .downloads
+        .lock()
+        .map_err(err)?
+        .get(&token)
+        .cloned()
+        .ok_or("下载位置已释放")?;
+    let folder = downloaded.parent().ok_or("下载位置无效")?;
+    if !folder.is_dir() {
+        return Err("下载目录已不存在".into());
+    }
+    #[cfg(windows)]
+    let opener =
+        std::path::PathBuf::from(std::env::var_os("SystemRoot").ok_or("无法定位资源管理器")?)
+            .join("explorer.exe");
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(target_os = "linux")]
+    let opener = "xdg-open";
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    {
+        std::process::Command::new(opener)
+            .arg(folder)
+            .spawn()
+            .map_err(err)?;
+        Ok(())
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    Err("当前平台不支持打开目录".into())
+}
+
+#[derive(Serialize, Debug)]
+pub struct Receipt {
+    name: String,
+    count: usize,
+    skipped: bool,
+}
+
+#[derive(serde::Deserialize, Clone)]
+pub struct Request {
+    id: String,
+    token: String,
+    dir: String,
+    name: String,
+    skip: bool,
+}
+pub struct TransferControl {
+    pause: ease_core::Pause,
+    cancel: Arc<AtomicBool>,
+}
+#[tauri::command]
+pub fn control_transfer(state: State<App>, token: String, action: String) -> R<()> {
+    let controls = state.controls.lock().map_err(err)?;
+    let control = controls.get(&token).ok_or("任务已结束")?;
+    match action.as_str() {
+        "pause" => control.pause.request(true),
+        "resume" => control.pause.request(false),
+        "cancel" => control
+            .cancel
+            .store(true, std::sync::atomic::Ordering::Relaxed),
+        _ => return Err("无效操作".into()),
+    }
+    Ok(())
+}
+type Progress = Channel<(u64, u64, &'static str)>;
+#[tauri::command]
+pub async fn transfer(state: State<'_, App>, req: Request, progress: Progress) -> R<Receipt> {
+    run(&state, req, progress).await
+}
+async fn run(state: &App, req: Request, progress: Progress) -> R<Receipt> {
+    let a = state.get(&req.id)?;
+    valid(&req.name)?;
+    let g = {
+        let mut grants = state.grants.lock().map_err(err)?;
+        let grant = grants.get_mut(&req.token).ok_or("授权已失效")?;
+        let target = (req.id.clone(), req.dir.clone(), req.name.clone());
+        if grant.target.get_or_insert_with(|| target.clone()) != &target {
+            return Err("目标已变化，请重新选择文件".into());
+        }
+        grant.clone()
+    };
+    if g.issued.elapsed() > Duration::from_secs(3600) {
+        return Err("请重新选择".into());
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    {
+        let mut busy = a.cancel.lock().map_err(err)?;
+        if busy.is_some() {
+            return Err("已有任务".into());
+        }
+        state
+            .grants
+            .lock()
+            .map_err(err)?
+            .remove(&req.token)
+            .ok_or("授权已使用")?;
+        *busy = Some(stop.clone());
+    }
+    let retry_grant = g.clone();
+    let token = req.token.clone();
+    let channel = progress.clone();
+    let control = Arc::new(TransferControl {
+        cancel: stop.clone(),
+        pause: ease_core::Pause::new(move |event| {
+            let _ = channel.send((0, 0, event));
+        }),
+    });
+    state
+        .controls
+        .lock()
+        .map_err(err)?
+        .insert(token.clone(), control.clone());
+    let folder = (!g.upload).then(|| g.path.clone());
+    let result = async {
+        let s = a.ssh.sftp().await.map_err(err)?;
+        let clock = std::sync::Mutex::new(Instant::now());
+        let job = Transfer {
+            pause: Some(&control.pause),
+            cancel: &stop,
+            progress: &|n, t| {
+                let mut prev = clock.lock().unwrap();
+                if n == t || prev.elapsed().as_millis() >= 100 {
+                    let _ = progress.send((n, t, "bytes"));
+                    *prev = Instant::now();
+                }
+            },
+        };
+        let original = req.name.clone();
+        let mut name = original.clone();
+        let mut i = 1;
+        loop {
+            let exists = if g.upload {
+                s.try_exists(child(&req.dir, &name).map_err(err)?)
+                    .await
+                    .map_err(err)?
+            } else {
+                match g.path.join(&name).symlink_metadata() {
+                    Ok(_) => true,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+                    Err(e) => return Err(err(e)),
+                }
+            };
+            if !exists {
+                break;
+            }
+            if req.skip {
+                return Ok(Receipt {
+                    name,
+                    count: 0,
+                    skipped: true,
+                });
+            }
+            if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err("传输已取消".into());
+            }
+            if i > 999 {
+                return Err("重名文件过多".into());
+            }
+            let f = Path::new(&original);
+            let stem = f.file_stem().unwrap().to_string_lossy();
+            let ext = f
+                .extension()
+                .map(|x| format!(".{}", x.to_string_lossy()))
+                .unwrap_or_default();
+            name = format!("{stem} ({i}){ext}");
+            i += 1;
+        }
+        let local = if g.upload { g.path } else { g.path.join(&name) };
+        let top = if g.upload { name.clone() } else { req.name };
+        let mut stack = vec![(local, req.dir, top)];
+        let mut count = 0;
+        while let Some((local, parent, leaf)) = stack.pop() {
+            if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err("传输已取消".into());
+            }
+            let remote = child(&parent, &leaf).map_err(err)?;
+            if g.upload {
+                if inspect(&local)?.is_dir() {
+                    s.create_dir(&remote).await.map_err(err)?;
+                    for item in local.read_dir().map_err(err)? {
+                        let p = item.map_err(err)?.path();
+                        let n = local_name(&p)?;
+                        stack.push((p, remote.clone(), n))
+                    }
+                } else {
+                    job.upload(&s, &local, &parent, &leaf).await.map_err(err)?;
+                    count += 1;
+                }
+            } else {
+                let meta = s.symlink_metadata(&remote).await.map_err(err)?;
+                if meta.is_dir() {
+                    std::fs::create_dir(&local).map_err(err)?;
+                    for item in ease_core::list(&s, &remote).await.map_err(err)? {
+                        valid(&item.name)?;
+                        stack.push((local.join(&item.name), remote.clone(), item.name))
+                    }
+                } else if meta.is_regular() {
+                    job.download(&s, &remote, &local).await.map_err(err)?;
+                    count += 1
+                } else {
+                    return Err("不支持链接或特殊文件".into());
+                }
+            }
+        }
+        let _ = s.close().await;
+        Ok(Receipt {
+            name,
+            count,
+            skipped: false,
+        })
+    }
+    .await;
+    state.controls.lock().map_err(err)?.remove(&token);
+    *a.cancel.lock().map_err(err)? = None;
+    if let Ok(receipt) = &result {
+        if let Some(path) = folder.filter(|_| !receipt.skipped) {
+            state
+                .downloads
+                .lock()
+                .map_err(err)?
+                .insert(token, path.join(&receipt.name));
+        }
+    } else if let Err(reason) = &result {
+        if !reason.contains("核对") && !reason.contains("取消") {
+            state.grants.lock().map_err(err)?.insert(token, retry_grant);
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    #[ignore = "run via tests/loopback.py"]
+    async fn folder_roundtrip() -> R<()> {
+        use std::env::var;
+        let root = PathBuf::from(var("EASE_TMP").map_err(err)?);
+        let src = root.join("目录");
+        let out = root.join("out");
+        std::fs::create_dir_all(src.join("空目录")).map_err(err)?;
+        std::fs::create_dir(&out).map_err(err)?;
+        std::fs::write(src.join("a.txt"), b"same").map_err(err)?;
+        let ssh = ease_core::Session::login(
+            "127.0.0.1",
+            var("EASE_PORT").unwrap().parse().unwrap(),
+            "demo",
+            var("EASE_FP").unwrap(),
+            var("EASE_PASSWORD").unwrap(),
+            None,
+        )
+        .await
+        .map_err(err)?;
+        let state = App::default();
+        state.sessions.lock().unwrap().insert(
+            "id".into(),
+            Arc::new(crate::Active {
+                ssh,
+                terms: Default::default(),
+                cancel: Default::default(),
+            }),
+        );
+        #[cfg(windows)]
+        if let Ok(hwnd) = var("EASE_TEST_EXPLORER") {
+            let dirs = crate::desktop::test_destinations(hwnd.parse().map_err(err)?)?;
+            assert_eq!(dirs[0], root.join("local test"));
+            let name = format!("EaseShell-test-{}.txt", uuid::Uuid::new_v4());
+            let content = "EaseShell 临时拖放测试".as_bytes();
+            std::fs::write(root.join("remote").join(&name), content).map_err(err)?;
+            for dir in dirs {
+                let path = dir.join(&name);
+                assert!(!path.exists());
+                let token = grant(&state, vec![dir], false)?.remove(0).token;
+                let req = Request {
+                    id: "id".into(),
+                    dir: "/".into(),
+                    name: name.clone(),
+                    token,
+                    skip: true,
+                };
+                let receipt = run(&state, req, Channel::new(|_| Ok(()))).await?;
+                assert!(!receipt.skipped);
+                assert_eq!(std::fs::read(&path).map_err(err)?, content);
+                std::fs::remove_file(&path).map_err(err)?;
+                println!("Native shell target and real SFTP download verified");
+            }
+        }
+        let original = src.join("带 空格'文件.txt");
+        std::fs::write(&original, b"abc").map_err(err)?;
+        let item = grant(&state, vec![original.clone()], true)?.remove(0);
+        let req = Request {
+            id: "id".into(),
+            dir: "/".into(),
+            name: item.name,
+            token: item.token,
+            skip: false,
+        };
+        std::fs::remove_file(&original).map_err(err)?;
+        assert!(run(&state, req.clone(), Channel::new(|_| Ok(())))
+            .await
+            .is_err());
+        let mut changed = req.clone();
+        changed.dir = "/logs".into();
+        assert!(run(&state, changed, Channel::new(|_| Ok(())))
+            .await
+            .unwrap_err()
+            .contains("目标已变化"));
+        std::fs::write(&original, b"abc").map_err(err)?;
+        run(&state, req.clone(), Channel::new(|_| Ok(()))).await?;
+        assert!(!state.grants.lock().unwrap().contains_key(&req.token));
+        let mut skip = req.clone();
+        skip.token = grant(&state, vec![original.clone()], true)?.remove(0).token;
+        skip.skip = true;
+        std::fs::write(&original, b"changed").map_err(err)?;
+        assert!(run(&state, skip, Channel::new(|_| Ok(()))).await?.skipped);
+        assert_eq!(
+            std::fs::read(root.join("remote").join(&req.name)).map_err(err)?,
+            b"abc"
+        );
+        for n in 0..100 {
+            std::fs::write(src.join(format!("样本 {n}.bin")), vec![n as u8; n]).map_err(err)?;
+        }
+        for up in [true, false, false] {
+            let item =
+                grant(&state, vec![if up { src.clone() } else { out.clone() }], up)?.remove(0);
+            let req = Request {
+                id: "id".into(),
+                dir: "/".into(),
+                name: "目录".into(),
+                skip: false,
+                token: item.token.clone(),
+            };
+            run(&state, req, Channel::new(|_| Ok(()))).await?;
+            assert!(!state.grants.lock().unwrap().contains_key(&item.token));
+        }
+        for folder in ["目录", "目录 (1)"] {
+            assert!(out.join(folder).join("空目录").is_dir());
+            for n in 0..100 {
+                assert_eq!(
+                    std::fs::read(out.join(folder).join(format!("样本 {n}.bin"))).map_err(err)?,
+                    vec![n as u8; n]
+                );
+            }
+            assert_eq!(
+                std::fs::read(out.join(folder).join("a.txt")).map_err(err)?,
+                b"same"
+            );
+        }
+        Ok(())
+    }
+    #[test]
+    fn names() {
+        for n in ["..", "a/b", "NUL.txt", "x:zone", "x.", "COM1"] {
+            assert!(valid(n).is_err())
+        }
+        assert!(valid("中文 文件.txt").is_ok());
+    }
+}

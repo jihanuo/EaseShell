@@ -1,0 +1,29 @@
+name: Bug report · 问题反馈
+description: Report a reproducible problem using sample data. 请使用示例数据描述故障。
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never post passwords, keys, real hostnames, company addresses or your database.
+        请隐去账号、主机、地址和密钥。安全问题请使用 [private reporting](https://github.com/jihanuo/EaseShell/security/advisories/new)。
+  - type: input
+    id: environment
+    attributes:
+      label: EaseShell version and OS · 版本与系统
+      placeholder: v0.1.0-alpha.1, Windows 11 x64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce · 复现步骤
+      description: Include the view and operation. For transfers include direction, file type and approximate size.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual result · 预期与实际结果
+    validations:
+      required: true

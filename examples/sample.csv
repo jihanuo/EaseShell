@@ -1,0 +1,4 @@
+service,requests
+web,24
+api,12
+worker,6

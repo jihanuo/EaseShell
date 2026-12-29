@@ -1,0 +1,190 @@
+<!doctype html><meta charset="utf-8" />
+<div id="app"></div>
+<script type="module">
+  import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
+  import { emit } from '@tauri-apps/api/event'
+  const entry = {
+    name: '配置文件.txt',
+    size: 42,
+    dir: false,
+    regular: true,
+    mode: '-rw-r--r--',
+    modified: 1700000000,
+  }
+  const upload = { ...entry, size: 83, token: 'u' }
+  const entries = [entry, { ...entry, name: 'logs', dir: true }, { ...entry, name: '.env' }]
+  window.historyOfRequests = []
+  window.changes = []
+  window.sessionChecks = 0
+  window.preferenceWrites = []
+  window.terminalStarts = 0
+  window.terminalInput = []
+  window.terminalChannels = []
+  window.outputs = []
+  window.paths = []
+  window.reporters = []
+  Object.defineProperty(navigator, 'clipboard', {
+    value: {
+      writeText: async (text) => {
+        window.copiedText = text
+      },
+    },
+  })
+  window.isTauri = true
+  mockWindows('main')
+  window.drop = () => {
+    const { left, top } = document.querySelector('[data-file="logs"]').getBoundingClientRect()
+    return emit('ease-drag', [left + 8, top + 8, { Ok: [upload] }])
+  }
+  mockIPC(
+    async (cmd, a) => {
+      switch (cmd) {
+        case 'editor_dirty':
+          window.unsaved = a.dirty
+          return
+        case 'read_document':
+          if (window.readError) throw '读取失败'
+          return (
+            window.remote || { text: 'foo. 中文\nFoo. foo.\n', encoding: 'UTF-8', eol: 'LF', revision: '1' }
+          )
+        case 'save_document':
+          if (window.saveError) throw window.saveError
+          if (a.document.revision !== (window.remote?.revision || '1')) throw '远端文件已更改，未覆盖'
+          window.remote = { ...a.document, revision: String(Number(a.document.revision) + 1) }
+          return window.remote.revision
+        case 'preference':
+          window.preferenceWrites.push(a)
+          break
+        case 'save_layout':
+          window.savedLayout = a.layout
+          break
+        case 'terminal': {
+          window.terminalStarts++
+          let seq = 0
+          const output = (text) => {
+            const data = new TextEncoder().encode(text)
+            const frame = new Uint8Array(data.length + 4)
+            frame.set(data, 4)
+            new DataView(frame.buffer).setUint32(0, ++seq, true)
+            a.output.onmessage(frame.buffer)
+          }
+          window.outputs.push(output)
+          window.reporters.push((uri) => output('\x1b]7;' + uri + '\x07'))
+          window.terminalChannels.push({ tab: a.tab, input: [] })
+          break
+        }
+        case 'input':
+          if (a.action.text) window.terminalInput.push(a.action.text)
+          if (a.action.text) window.terminalChannels.find((x) => x.tab === a.tab).input.push(a.action.text)
+          break
+        case 'session_alive':
+          window.sessionChecks++
+          return true
+        case 'resolve_remote':
+          return [a.path, '']
+        case 'workspace':
+          return {
+            groups: window.fixtureGroups || [],
+            theme: window.fixtureTheme || 'light',
+            layout: window.fixtureLayout,
+            reading: { language: window.fixtureLanguage || 'zh-CN', uiSize: 15, terminalSize: 16 },
+            vault: true,
+            terminalTheme: 'auto',
+            compact: false,
+            hosts: window.fixtureHosts || [
+              ...(window.profiles || []),
+              {
+                id: 'host',
+                revision: 1,
+                user: 'demo',
+                address: 'localhost',
+                port: 22,
+                name: '开发机',
+                auth: 'password',
+                group: '',
+              },
+            ],
+          }
+        case 'choose_key':
+          return '/test/keys/dev_ed25519'
+        case 'agent_keys':
+          if (window.agentError) throw 'SSH Agent 不可用，请检查服务是否已启动'
+          return [
+            ['fakeA', '01  ed25519 · dev'],
+            ['fakeB', '02  ed25519 · staging'],
+          ]
+        case 'pin_host':
+          window.profiles.find((p) => p.id === a.id).pinned = a.pinned
+          break
+        case 'save_host': {
+          const id = a.host.id || crypto.randomUUID()
+          window.profiles = [
+            { ...a.host, id, revision: a.host.revision + 1 },
+            ...(window.profiles || []).filter((p) => p.id !== id),
+          ]
+          return id
+        }
+        case 'preview_ssh_config':
+          return {
+            hosts: [
+              { name: '开发机', user: 'test', address: 'test.example', port: 22, key: false },
+              { name: 'cache', user: '', address: 'cache.example', port: 2222, key: true },
+            ],
+            ignored: 2,
+            skipped: 1,
+          }
+        case 'import_profiles':
+          window.imports = a.profiles
+          return a.profiles.length
+        case 'probe':
+          if (window.hostChanged) throw '主机身份已变化，已停止连接。请联系管理员确认。'
+          return ['SHA256:do-not-display', !window.firstVisit, !!window.stored]
+        case 'connect':
+          window.lastLogin = a.login
+          return ''
+        case 'change_files':
+          window.changes.push(a.change)
+          if (a.change.name === 'logs') throw '目标已存在，请另存'
+          return
+        case 'browse':
+          window.paths.push(a.path)
+          if (a.path === '/denied') throw 'Permission denied'
+          if (a.path === '/slow') await new Promise((resolve) => (window.finishSlow = resolve))
+          const dir = a.path === '.' ? window.fixtureDir || '/home/demo' : a.path
+          return [dir, window.fixtureTree?.[dir] || entries]
+        case 'choose':
+          return a.kind === 'download' ? [{ name: 'Downloads', token: 'd' }] : [upload]
+        case 'drop_target':
+          return Array.from({ length: a.count }, (_, i) => ({ name: 'Desktop', token: 'remote-' + i }))
+        case 'paste_files':
+          return [upload]
+        case 'copy_downloads':
+          window.copied = a.tokens
+          break
+        case 'conflicts':
+          return [entry]
+        case 'transfer':
+          window.historyOfRequests.push(a.req)
+          if (window.interactiveTransfer) {
+            window.progress = a.progress
+            return new Promise((res, rej) => {
+              window.finishJob = res
+              window.cancelJob = rej
+            })
+          }
+          if (window.historyOfRequests.length === 1) throw '空间不足'
+          return { name: '配置文件 (1).txt', count: 1, skipped: false }
+        case 'control_transfer':
+          window.control = a
+          if (a.action === 'cancel') window.cancelJob('传输已取消')
+          else window.progress.onmessage([0, 0, a.action === 'pause' ? 'paused' : 'checking'])
+          break
+        case 'reveal':
+          window.revealed = a.token
+          break
+      }
+    },
+    { shouldMockEvents: true },
+  )
+  await import('../src/main.ts')
+</script>

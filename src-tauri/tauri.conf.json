@@ -1,0 +1,30 @@
+{
+  "productName": "EaseShell",
+  "version": "0.1.0-alpha.1",
+  "identifier": "dev.easeshell.client",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "EaseShell",
+        "theme": "Dark",
+        "backgroundColor": "#17191d",
+        "width": 1180,
+        "height": 760,
+        "minWidth": 800,
+        "minHeight": 540
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}
