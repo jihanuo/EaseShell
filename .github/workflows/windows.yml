@@ -57,6 +57,7 @@ jobs:
           export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
           mkdir -p "$ANDROID_AVD_HOME"
           image="system-images;android-35;google_apis;x86_64"
+          python3 -m pip install -r tests/requirements.txt
           sdkmanager --sdk_root="$ANDROID_HOME" "emulator" "$image" > "$RUNNER_TEMP/sdk.log"
           test -f "$ANDROID_HOME/system-images/android-35/google_apis/x86_64/system.img" || { tail -c 1200 "$RUNNER_TEMP/sdk.log"; exit 1; }
           echo no | avdmanager create avd --name ease --package "$image" --device pixel_6 --path "$ANDROID_AVD_HOME/ease.avd"
@@ -69,7 +70,7 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -list-avds
           "$ANDROID_HOME/emulator/emulator" -avd ease -port 5556 -no-window -no-boot-anim -no-audio -no-snapshot -gpu swiftshader -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 &
           trap 'adb -s emulator-5556 emu kill || true' EXIT
-          python3 tests/android-emulator.py || { tail -n 18 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          python3 tests/loopback.py python3 -u tests/android-emulator.py || { tail -n 18 "$RUNNER_TEMP/emulator.log"; exit 1; }
   windows:
     if: inputs.suite != 'android' && inputs.suite != 'emulator'
     runs-on: windows-2022

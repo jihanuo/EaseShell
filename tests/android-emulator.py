@@ -22,20 +22,97 @@ def wait_for(predicate, timeout=40):
         time.sleep(1)
     raise TimeoutError(predicate)
 
-def labels():
+def nodes():
     adb('shell', 'uiautomator', 'dump', '/sdcard/ease.xml')
-    root = ElementTree.fromstring(adb('exec-out', 'cat', '/sdcard/ease.xml'))
-    return {n.get('text') or n.get('content-desc'): n.get('bounds') for n in root.iter('node')
-            if n.get('package') == app and (n.get('text') or n.get('content-desc'))}
+    return list(ElementTree.fromstring(adb('exec-out', 'cat', '/sdcard/ease.xml')).iter('node'))
 
-def locate(*alternatives):
-    for label, rect in labels().items():
-        if any(term in label for term in alternatives):
+def labels(system=False):
+    return {n.get('text') or n.get('content-desc'): n.get('bounds') for n in nodes()
+            if ((system and 'documentsui' in n.get('package', '')) or (not system and n.get('package') == app))
+            and n.get('password') != 'true' and (n.get('text') or n.get('content-desc'))}
+
+def locate(*alternatives, system=False, exact=False):
+    for label, rect in labels(system).items():
+        if any((term.casefold() == label.casefold() if exact else term.casefold() in label.casefold())
+               for term in alternatives):
             return [int(v) for v in re.findall(r'\d+', rect)]
 
-def tap(*names):
-    x, y, r, b = wait_for(lambda: locate(*names))
+def tap(*names, system=False, exact=False):
+    print('Tap', names[-1])
+    x, y, r, b = wait_for(lambda: locate(*names, system=system, exact=exact))
     adb('shell', 'input', 'tap', str((x+r)//2), str((y+b)//2))
+
+def choose_document(name):
+    wait_for(lambda: labels(True))
+    if not locate(name, system=True):
+        tap('Show roots', 'Show navigation drawer', system=True)
+        tap('Downloads', system=True, exact=True)
+    tap(name, system=True)
+
+def back():
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+
+def write_document(name, content):
+    path = Path(os.environ['EASE_TMP']) / name
+    path.write_bytes(content)
+    adb('push', str(path), '/sdcard/Download/' + name)
+    adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE',
+        '-d', 'file:///storage/emulated/0/Download/' + name)
+
+def verify_sftp():
+    port = os.environ['EASE_PORT']
+    adb('reverse', 'tcp:24022', 'tcp:' + port)
+    remote = Path(os.environ['EASE_TMP']) / 'remote'
+    write_document('ease-ssh.txt', b'Host Pocket\n    HostName 127.0.0.1\n    User demo\n    Port 24022\n')
+    data = 'From Android \u00b7 \u6587\u4ef6\n'.encode()
+    write_document('ease-upload.txt', data)
+    tap('导入 SSH 配置', 'Import SSH config')
+    tap('选择 SSH 配置文件', 'Select SSH config')
+    choose_document('ease-ssh.txt')
+    tap('导入 1 台主机', 'Import 1 host')
+    tap('打开 Pocket 文件', 'Open files for Pocket')
+    # No accounts on this AVD. Only the one-time loopback fixture is reachable on the reverse port.
+    def prompt():
+        for n in nodes():
+            if n.get('package') == app and n.get('password') == 'true' and n.get('class') == 'android.widget.EditText':
+                return [int(v) for v in re.findall(r'\d+', n.get('bounds'))]
+    x, y, r, b = wait_for(prompt)
+    adb('shell', 'input', 'tap', str((x+r)//2), str((y+b)//2))
+    pw = os.environ['EASE_PASSWORD']
+    assert re.fullmatch('[A-Za-z0-9_-]+', pw)
+    # Do not echo the generated fixture value, even on subprocess failure.
+    try:
+        adb('shell', 'input', 'text', pw)
+    except subprocess.SubprocessError:
+        raise RuntimeError('Failed to enter loopback test input') from None
+    if 'mInputShown=true' in adb('shell', 'dumpsys', 'input_method'):
+        back()
+    tap('信任并连接', 'Trust and connect')
+    wait_for(lambda: locate('welcome.txt'))
+    print('Imported a host, established SFTP and listed the loopback folder')
+    tap('上传', 'Upload', exact=True)
+    choose_document('ease-upload.txt')
+    wait_for(lambda: locate('ease-upload.txt'))
+    tap('上传', 'Upload', exact=True)
+    wait_for(lambda: (remote / 'ease-upload.txt').exists())
+    assert (remote / 'ease-upload.txt').read_bytes() == data
+    print('Verified the exact file content uploaded via ACTION_OPEN_DOCUMENT')
+    tap('welcome.txt')
+    tap('保存到设备', 'Save to device')
+    tap('下载', 'Download', exact=True)
+    tap('Save', system=True, exact=True)
+    wait_for(lambda: 'welcome.txt' in adb('shell', 'ls', '/sdcard/Download'))
+    wait_for(lambda: adb('exec-out', 'cat', '/sdcard/Download/welcome.txt') == 'EaseShell')
+    print('Verified the downloaded bytes via ACTION_CREATE_DOCUMENT')
+    tap('终端', 'Terminal', exact=True)
+    wait_for(lambda: locate('Tab', exact=True))
+    tap('文件', 'Files', exact=True)
+    wait_for(lambda: locate('welcome.txt'))
+    tap('welcome.txt')
+    wait_for(lambda: locate('保存到设备', 'Save to device'))
+    back()
+    wait_for(lambda: locate('上传', 'Upload', exact=True))
+    print('Switched between terminal and files and dismissed the file action sheet with Back')
 
 adb('wait-for-device', timeout=150)
 wait_for(lambda: adb('shell', 'getprop', 'sys.boot_completed') == '1', timeout=150)
@@ -56,9 +133,10 @@ try:
     tap('关闭弹窗', 'Close dialog', 'Close')
     wait_for(lambda: locate('添加主机', 'Add host'))
     print('Cancelled document selection and returned to the host list')
+    verify_sftp()
 except Exception:
     # This emulator has no accounts, files, profiles, or user data.
-    print('Available actions:', list(labels())[:16])
+    print('Available actions:', list(labels())[:32], list(labels(True))[:20])
     crash = adb('logcat', '-b', 'crash', '-d')
     print(crash[-1800:])
     raise
