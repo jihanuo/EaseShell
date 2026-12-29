@@ -30,19 +30,36 @@ For a quick frontend check, run `npm run check` followed by `npm run build`. The
 Run these commands from an interactive desktop. The window test takes focus. The shell target test opens its own Explorer window and briefly creates unique test files on the desktop and in a temporary folder. The credential test creates and removes an entry with a random identifier.
 
 ```powershell
-.\scripts\dev.ps1 test-m51
+.\scripts\dev.ps1 test-v02
 .\scripts\dev.ps1 test-large
 ```
 
 The first command includes the previous suites and runs the connection, terminal, file, editor and transfer workflows against isolated fixtures. The second checks a 1 GiB round trip and needs at least 3 GiB of free temporary space. A real OpenSSH test is opt-in and never runs in CI. Never add personal keys, profile data or a private server address to a fixture.
+
+## Settings and platform checks
+
+The settings catalog and shared state are in `src/settingRows.ts` and `src/settings.ts`. Keep defaults and value limits aligned with `src-tauri/src/storage/behavior.rs`. Add translated labels, runtime behavior and a focused check to `tests/settings.mjs`. Write only validated preferences, never paths or login data.
+
+On a configured Android development machine with Java 17, the Android SDK, the NDK and the Rust Android target, generate the Tauri project, apply the bridge and build the debug application.
+
+```sh
+npm run tauri -- android init --ci --skip-targets-install
+python scripts/android.py
+npm run tauri -- android build --debug --apk --ci --target aarch64
+```
+
+The [validation workflow](.github/workflows/windows.yml) also offers dedicated emulator and file-manager suites. Use `emulator` for Android, `linux-files` for X11 and `win-files` for Explorer and WebView2. The system clipboard, Explorer gesture tests and the Android UI driver require disposable CI sessions. Never point these at a personal desktop or device. See [validation](docs/VALIDATION.md) for the distinction between build, emulator and device results.
 
 ## Windows release
 
 Run `python scripts/package.py` after installing dependencies. Keep the Rust documentation component installed so the packaging tool can include the standard library notices. The script builds the application, checks the executable dependencies, and writes the ZIP and checksum file under `artifacts`. Check the extracted build using a temporary workspace.
 
 ```powershell
-.venv\Scripts\python.exe tests/loopback.py powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/window.ps1 -Archive artifacts/EaseShell-v0.1.0-alpha.2-windows-x64.zip
+.venv\Scripts\python.exe tests/loopback.py powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/window.ps1 -Archive artifacts/EaseShell-v0.2.0-alpha.1-windows-x64.zip
+./scripts/measure-windows.ps1 -Archive artifacts/EaseShell-v0.2.0-alpha.1-windows-x64.zip
 ```
+
+Measure only your own trusted local build. The second command starts the app five times and samples a sixth idle process tree for three minutes after one minute of settling. It uses a fresh workspace under `.local` and writes the measurements to `results.json` in that directory. Keep the desktop available until the sample closes.
 
 ## Screenshots and videos
 
@@ -53,7 +70,7 @@ node node_modules/playwright-core/cli.js install ffmpeg
 node scripts/walkthrough.mjs
 ```
 
-Both scripts use Edge and a local demonstration fixture with simulated hosts. They write the resulting files to `site/images` without opening real profiles. Check the captions and player controls in both languages before publishing.
+Both scripts use Edge and a local demonstration fixture with simulated hosts. They write the resulting files to `site/images` without opening real profiles. Run `node tests/site.mjs` to verify both languages, the responsive layout, screenshots, keyboard navigation, video captions and downloads before publishing.
 
 ## Before a pull request
 

@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.2.0-alpha.1](https://github.com/jihanuo/EaseShell/releases/tag/v0.2.0-alpha.1) · 2026-12-30
+
+Windows x64 developer preview. [Download and update](README.md) · [Settings](docs/SETTINGS.md#english) · [Test coverage](docs/VALIDATION.md#english)
+
+- Copy files in File Explorer and paste into Files or a terminal. Terminal uploads always ask for a destination. Cut keeps the local originals. Review images as PNG before uploading.
+- Choose **Copy to File Explorer** for regular remote files, then paste in Windows while the connection is open. For folders, use **Download to…**. Retry failed items or copy completed downloads.
+- Open Settings with **Ctrl+,** to search in English or Chinese. Preview the terminal while changing its font, line height, palette and cursor. Customize new connections, file lists, transfers and editing. Reset one page at a time.
+- Connect once without saving a host. Name and pin tabs, save workspace layouts, bookmark folder pairs, compare file metadata and search subfolders over SFTP.
+- Select visible paths, download from a terminal and preview snippets before inserting. Command navigation and alerts require shell integration.
+- The Android interface has dedicated touch navigation, a terminal key row and system file pickers. Android, macOS and Linux downloads await hardware validation.
+
+The ZIP is unsigned and requires WebView2. Exit the previous build before extracting into a fresh folder. Normal startup reuses the workspace and backs up the database before migrating. For portable use, copy your existing `EaseShellData` to the new folder before starting with `--portable`. Keep the previous version and its own data together for rollback.
+
+### 中文
+
+本次开放 **Windows x64 开发预览版**。[设置指南](docs/SETTINGS.md) · [分平台验收](docs/VALIDATION.md) · [文件往返示例](examples/README.md)
+
+- 从资源管理器复制文件，回到文件栏或终端直接粘贴。终端会先确认上传目标。剪切保留原件，截图可预览后按 PNG 上传。
+- 选中远端普通文件按 **Ctrl+Shift+C**，保持连接就能在资源管理器粘贴。文件夹可用「下载到…」。支持单独重试失败项和复制成功的本地副本。
+- 按 **Ctrl+,** 打开设置。中英文均可搜索，预览终端外观，调整连接、文件、传输与编辑习惯，按页面恢复默认值。
+- 支持临时连接、标签改名和固定、保存工作区、双栏收藏、文件属性比较与子目录搜索。可以从终端取回文件，插入片段前先预览。命令跳转与完成提醒依赖终端集成。
+- Android 独立设计了触控导航、终端扩展键与系统文件选择流程。Android、macOS 和 Linux 仍待设备验收。
+
+本版未签名，需要 WebView2。先退出旧版，再将整个 ZIP 解压到新目录。默认工作区会先备份数据库再迁移。便携模式请先复制原来的 `EaseShellData`，再用 `--portable` 启动。回退时使用旧版和对应的旧数据副本。
+
 ## [0.1.0-alpha.2](https://github.com/jihanuo/EaseShell/releases/tag/v0.1.0-alpha.2) · 2026-12-29
 
 Use this build for folder downloads. The first preview could treat links inside a remote folder as ordinary files.

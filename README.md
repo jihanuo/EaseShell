@@ -7,33 +7,42 @@
 <p align="center"><strong>Lightweight SSH. Fast switching. Easy file transfers.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/jihanuo/EaseShell/releases/download/v0.1.0-alpha.2/EaseShell-v0.1.0-alpha.2-windows-x64.zip">Download for Windows x64</a> ·
+  <a href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.0-alpha.1/EaseShell-v0.2.0-alpha.1-windows-x64.zip">Download for Windows x64</a> ·
   <a href="https://jihanuo.github.io/EaseShell/?lang=en">Website</a> ·
-  <a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.1.0-alpha.2">Release notes</a> ·
+  <a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.2.0-alpha.1">Release notes</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 ![EaseShell with an SSH session next to its SFTP file browser](site/images/workspace-en.png)
 
-EaseShell keeps a terminal and a visual file manager on the same SSH connection. Drop a project folder onto a server, run a command, then drag the results back to your desktop. You can double-click a remote text file to edit it in place.
+EaseShell keeps a terminal and a visual file manager on the same SSH connection. Copy files in Explorer, paste them into the terminal, confirm a folder and keep typing. Take the results back to your desktop by dragging them out. You can double-click a remote text file to edit it in place.
 
-**v0.1.0-alpha.2 · Windows x64 developer preview · 4.04 MB ZIP · MIT**
+**v0.2.0-alpha.1 · Windows x64 developer preview · 4.22 MB ZIP · MIT**
 This build is unsigned. Try it on a test host first. Client downloads for macOS, Linux and Android are pending device validation.
 
 ## Start in one window
 
-1. [Download the ZIP](https://github.com/jihanuo/EaseShell/releases/download/v0.1.0-alpha.2/EaseShell-v0.1.0-alpha.2-windows-x64.zip), extract every file and run `easeshell.exe`. The desktop app uses [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
+1. [Download the ZIP](https://github.com/jihanuo/EaseShell/releases/download/v0.2.0-alpha.1/EaseShell-v0.2.0-alpha.1-windows-x64.zip), extract every file and run `easeshell.exe`. The desktop app uses [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
 2. Use the gear at the lower left to select **English**. Choose **Add host** or import static entries from an OpenSSH config file.
 3. Paste `alex@server.example:22` with your own details. Choose a password, a private key or one identity from SSH Agent. Confirm the intended host on first connection.
-4. Choose **Split terminal and files**. Drop a local file onto the destination folder. To download, drag a remote item to an empty part of your desktop or a File Explorer folder, then confirm.
+4. Open **Split terminal and files**. Copy a local file, press **Ctrl+Shift+V** in the terminal and check the destination. Your unfinished command stays on the line.
+5. Run a command and take the result back with **Download**. On Windows, select a regular remote file and press **Ctrl+Shift+C**, then paste in Explorer while the session is open.
+
+[Watch the 26-second demo](https://jihanuo.github.io/EaseShell/?lang=en#demo) · [Try it on a test host](examples/README.md) · [Test results and limits](docs/VALIDATION.md)
 
 | In the workspace | What you can do |
 | --- | --- |
-| Hosts | Group and pin hosts, duplicate profiles, search by user or address, reopen recent connections. |
+| Hosts | Pin profiles, import static OpenSSH entries, or use Ctrl+K to connect once without saving a host. |
 | Terminals | Use two independent shells side by side, search output, review multiline pastes and switch between ten [palettes](docs/PALETTES.md). |
-| Files | Follow an OSC 7 directory report, browse two folders, copy, move, rename or edit Unix permissions. |
-| Transfers | Queue files or folders, set 1–3 concurrent hosts, pause and resume with a check of the transferred bytes. |
+| Files | Bookmark folder pairs, compare metadata, search subfolders, edit permissions and follow a terminal that reports its directory. |
+| Transfers | Drop or paste files and screenshots, choose how to handle conflicts, retry only failures and copy completed downloads. |
 | Remote text | Search and replace, choose an encoding and line endings. If the remote file changes, a save stops and keeps the draft open. |
+| Sessions | Name and pin tabs, restore workspace layouts on demand and preview snippets before inserting them. |
+| [Settings](docs/SETTINGS.md#english) | Search 32 desktop preferences. Preview the cursor, theme and font, change SSH timeouts, or always confirm uploads. |
+
+| Paste into a terminal | Customize the terminal |
+| --- | --- |
+| [![Review a paste](site/images/paste-en.png)](site/images/paste-en.png) | [![Settings](site/images/settings-en.png)](docs/SETTINGS.md#english) |
 
 | Dual file panes | Remote editing |
 | --- | --- |
@@ -45,20 +54,30 @@ This build is unsigned. Try it on a test host first. Client downloads for macOS,
 
 | Keys | Action |
 | --- | --- |
+| Ctrl + , | Open settings |
+| Ctrl + K | Search hosts and connect once |
 | Ctrl + Shift + P | Find an action, open tab or host |
 | Ctrl + Shift + T | New terminal on the current connection |
 | Ctrl + Tab / Ctrl + Shift + Tab | Next / previous tab |
 | Ctrl + Shift + Page Up / Page Down | Move the active tab |
 | Ctrl + Shift + C / V / F | Copy, paste or search terminal output |
+| Ctrl + V in Files | Upload from the desktop, or paste a remote copy in this session |
+| Ctrl + C in Files | Copy within this SSH connection |
+| Ctrl + Shift + C in Files | Offer regular files to Windows File Explorer |
 | Ctrl + L | Enter a path in the file browser |
 | Ctrl + F / H / S | Find, replace or save in the editor |
 
+## Mobile preview
+
+Android uses a host list, a session switcher, large touch targets, a configurable key row and the system document picker. [See the phone experience](https://jihanuo.github.io/EaseShell/?lang=en#mobile). Device testing is still in progress.
+
 ## Preview limits
 
-- **Windows** supports dropping onto an empty local folder area or the desktop. Use the Download button for other destinations. End-to-end mouse gestures across all Explorer configurations still need manual testing.
-- **Folder downloads** stop on symbolic links and special files. Already completed files remain in place. If you use the first preview, [upgrade to alpha.2](CHANGELOG.md) before downloading folders.
+- **Clipboard** keeps local originals even after Cut. One ordinary file on a non-production host can upload immediately in Files when its name is free. Turn on **Always confirm drop and paste uploads** in Settings to preview it first.
+- **Windows** supports dropping onto an empty local folder area or the desktop. Use the Download button for other destinations. End-to-end mouse gestures across all Explorer configurations still need manual testing. Windows file promises expire after 15 minutes and require an active session. Use **Download** for directories or applications that cannot accept virtual files.
+- **Folder downloads** skip links and special files and report incomplete transfers. Already completed files remain in place.
 - **Resume** works during the same connection. A disconnect requires checking the destination and starting a fresh transfer. Each host runs one transfer at a time.
-- **Profiles** live under `%APPDATA%\dev.easeshell.client`. The `--portable` flag keeps the workspace database in `EaseShellData` beside the executable. Saved passwords and passphrases still use Windows Credential Manager. Importing static OpenSSH profiles does not run commands or load private keys.
+- **Profiles** live under `%APPDATA%\dev.easeshell.client`. The `--portable` flag keeps the workspace database in `EaseShellData` beside the executable. Saved passwords and passphrases still use Windows Credential Manager. The app backs up the v0.1 database before migration. Copy the old workspace before starting in portable mode. See the [upgrade instructions](CHANGELOG.md).
 - **Trust** is established on first use. A changed host key stops the connection. The first-use dialog displays the destination without exposing the fingerprint. See the [security notes](SECURITY.md) for limitations.
 
 ## Build from source

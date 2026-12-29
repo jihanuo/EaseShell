@@ -9,7 +9,9 @@
 | M4.5 | Bounded host concurrency and verified resume in one session | Windows preview |
 | M5 | Daily use on Windows | Pending a week of use and real desktop checks |
 | M5.1 | Split terminals, tab navigation, pins, config import, command palette, saved layout | Included in the developer preview |
-| M5.2 | Optional shortcuts and lightweight monitoring | Evaluate after feedback. No background commands by default. |
+| M5.2 | Snippets, command navigation and one-time reminders | Included in v0.2 where supported. No background shell commands. |
+| [v0.2](docs/V0.2_PRODUCT_AND_DEVELOPMENT.md) | Desktop clipboard, file handoff, search, saved workspaces and [settings](docs/SETTINGS.md#english) | Windows x64 developer preview. See [validation](docs/VALIDATION.md) |
+| Android | One-handed session switcher, extra keys and system documents | Debug builds only. ARM64 hardware acceptance pending |
 | M6 | Platform previews | Publish separately after device validation |
 | M7 | Stable releases | Pending upgrade, usability, reliability and distribution checks |
 
@@ -18,8 +20,8 @@
 - Test Windows IME composition and clipboard use in an interactive editor and full-screen terminal applications.
 - Verify drag gestures into the remote file list, onto subfolders and out to Explorer across DPI settings. Include cancellation, duplicate names and files with spaces.
 - Test real daily workflows on Windows, record time to first transfer, failure recovery and reasons to switch tools.
-- Test each additional desktop OS on a device. Android requires a separate touch and document-picker workflow.
+- Test each additional desktop OS on a device. On Android, test the soft keyboard, document-provider permissions, background interruption and recovery on ARM64 hardware.
 
 ## 中文进度
 
-当前开放 Windows x64 开发预览。重点是 SSH 终端、可视化文件管理与低操作成本的传输。下一步是 Windows 日常试用、输入法和跨窗口拖放验收。macOS、Linux 桌面和 Android 在各自完成设备验证后才会提供下载。编译检查和回环测试不能代替实机验收。
+当前开放 Windows x64 开发预览。[v0.2](docs/V0.2_PRODUCT_AND_DEVELOPMENT.md) 改进了系统粘贴、终端文件传输、工作区恢复和[设置页面](docs/SETTINGS.md)。[验收记录](docs/VALIDATION.md)区分自动化结果和实机待办。下一步是 Windows 日常试用、输入法和跨窗口拖放验收。macOS、Linux 桌面和 Android 在各自完成设备验证后才会提供下载。编译检查和回环测试不能代替实机验收。
