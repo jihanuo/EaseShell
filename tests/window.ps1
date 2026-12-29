@@ -9,6 +9,8 @@ if($exchange) {
  if($env:GITHUB_ACTIONS -ne 'true' -or $env:EASE_DISPOSABLE_DESKTOP -ne '1' -or $Archive){throw 'Requires an isolated CI desktop'}
  Add-Type -AssemblyName System.Windows.Forms
  $binary=Join-Path $PWD 'target\debug\easeshell.exe'
+ $env:WEBVIEW2_USER_DATA_FOLDER=Join-Path $env:EASE_TMP 'edge-profile'
+ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--force-renderer-accessibility'
 }
 if($Archive) {
  $extract=Join-Path $env:EASE_TMP 'release test'
@@ -77,6 +79,7 @@ public static class EaseWindowState {
 }
 "@
  $hwnd=$app.MainWindowHandle
+ if(!$exchange) {
  Invoke-Button '最大化'
  if(![EaseWindowState]::IsZoomed($hwnd)){throw 'Window did not maximize'}
  Invoke-Button '还原'
@@ -87,6 +90,7 @@ public static class EaseWindowState {
  Start-Sleep -Milliseconds 700
  if([EaseWindowState]::IsIconic($hwnd)){throw 'Window still minimized'}
  Write-Output 'Native caption maximize, restore and minimize passed'
+ }
  for($retry=0;$retry -lt 3;$retry++){
    Invoke-Button '新建分组'
    if(Get-Elements | Where-Object {$_.Current.Name -eq '分组名称'}){break}
@@ -322,6 +326,15 @@ public static class EaseWindowState {
  Write-Output 'M4.2 native create, rename, chmod, copy, move, cancel and delete passed'
  Invoke-Button '断开连接'
  Write-Output 'Host, trust persistence, SFTP without terminal passed'
+}catch{
+ if($exchange){Write-Host "CI window test stopped at line $($_.InvocationInfo.ScriptLineNumber), $($_.Exception.Message)"}
+ throw
 }finally{
- if(!$app.HasExited){$null=$app.CloseMainWindow(); if(!$app.WaitForExit(8000)){throw 'Database handle not released'}}
+ if(!$app.HasExited){
+   $null=$app.CloseMainWindow()
+   if(!$app.WaitForExit(8000)){
+     if($exchange){$app.Kill();$null=$app.WaitForExit(5000)}
+     throw 'Database handle not released'
+   }
+ }
 }

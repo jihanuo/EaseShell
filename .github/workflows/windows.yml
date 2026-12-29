@@ -10,7 +10,7 @@ on:
         description: Validation target
         default: all
         type: choice
-        options: [all, desktop, android, emulator, managers, mac-intel, linux-files]
+        options: [all, desktop, android, emulator, managers, mac-intel, linux-files, win-files]
 permissions:
   contents: read
 concurrency:
@@ -117,14 +117,32 @@ jobs:
           EASE_DISPOSABLE_DESKTOP: '1'
         run: python tests/loopback.py cargo test --locked -p easeshell --features custom-protocol -- --ignored --test-threads=1
       - run: cargo build --locked -p easeshell --features custom-protocol
+      - name: Ensure the disposable Windows runner has the WebView2 Runtime
+        if: inputs.suite == 'managers' || inputs.suite == 'win-files'
+        run: |
+          $client = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $versions = @("HKLM:\SOFTWARE\WOW6432Node\$client","HKCU:\SOFTWARE\$client") |
+            ForEach-Object { Get-ItemPropertyValue -LiteralPath $_ -Name pv -ErrorAction SilentlyContinue }
+          if ($versions) {
+            Write-Output "Installed WebView2 runtime $versions"
+          } else {
+            $file = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $file
+            $sig = Get-AuthenticodeSignature -LiteralPath $file
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') {
+              throw 'Invalid WebView2 installer signature'
+            }
+            $setup = Start-Process -FilePath $file -ArgumentList '/silent','/install' -PassThru -Wait -WindowStyle Hidden
+            if ($setup.ExitCode) { throw "WebView2 installation failed $($setup.ExitCode)" }
+          }
       - name: Paste a real Windows file selection in WebView2 and verify uploaded bytes
-        if: inputs.suite == 'managers'
+        if: inputs.suite == 'managers' || inputs.suite == 'win-files'
         env:
           EASE_DISPOSABLE_DESKTOP: '1'
           EASE_WINDOW_EXCHANGE: '1'
         run: python tests/loopback.py powershell.exe -STA -NoProfile -ExecutionPolicy RemoteSigned -File tests/window.ps1
   desktop:
-    if: inputs.suite != 'android' && inputs.suite != 'emulator'
+    if: inputs.suite != 'android' && inputs.suite != 'emulator' && inputs.suite != 'win-files'
     strategy:
       fail-fast: false
       matrix:
