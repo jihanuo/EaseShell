@@ -17,7 +17,7 @@
 
 EaseShell keeps a terminal and a visual file manager on the same SSH connection. Copy files in Explorer, paste them into the terminal, confirm a folder and keep typing. Take the results back to your desktop by dragging them out. You can double-click a remote text file to edit it in place.
 
-**v0.2.0-alpha.1 · Windows x64 developer preview · 4.22 MB ZIP · MIT**
+**v0.2.0-alpha.1 · Windows x64 developer preview · 4.23 MB ZIP · MIT**
 This build is unsigned. Try it on a test host first. Client downloads for macOS, Linux and Android are pending device validation.
 
 ## Start in one window
@@ -74,7 +74,7 @@ Android uses a host list, a session switcher, large touch targets, a configurabl
 ## Preview limits
 
 - **Clipboard** keeps local originals even after Cut. One ordinary file on a non-production host can upload immediately in Files when its name is free. Turn on **Always confirm drop and paste uploads** in Settings to preview it first.
-- **Windows** supports dropping onto an empty local folder area or the desktop. Use the Download button for other destinations. End-to-end mouse gestures across all Explorer configurations still need manual testing. Windows file promises expire after 15 minutes and require an active session. Use **Download** for directories or applications that cannot accept virtual files.
+- **Windows** supports dropping onto an empty local folder area or the desktop. Use the Download button for other destinations. [Two-way drags and cancellation](docs/VALIDATION.md) passed on a single-screen test desktop. Different Explorer layouts and mixed-DPI monitors still need manual checks. Windows file promises expire after 15 minutes and require an active session. Use **Download** for directories or applications that cannot accept virtual files.
 - **Folder downloads** skip links and special files and report incomplete transfers. Already completed files remain in place.
 - **Resume** works during the same connection. A disconnect requires checking the destination and starting a fresh transfer. Each host runs one transfer at a time.
 - **Profiles** live under `%APPDATA%\dev.easeshell.client`. The `--portable` flag keeps the workspace database in `EaseShellData` beside the executable. Saved passwords and passphrases still use Windows Credential Manager. The app backs up the v0.1 database before migration. Copy the old workspace before starting in portable mode. See the [upgrade instructions](CHANGELOG.md).

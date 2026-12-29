@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | M1 | SSH, SFTP, terminal and platform feasibility | Windows core tested. macOS, Linux and Android client acceptance pending. |
 | M2–M4 | Hosts, tabs, terminal, visual file management | Windows preview |
-| M4.1 | Bidirectional drag and drop | Windows routing and transfers tested separately. Continuous physical drag still needs manual checks. |
+| M4.1 | Bidirectional drag and drop | Verified two-way drags and cancellation with Explorer on a Windows test desktop. Mixed-DPI checks remain open. |
 | M4.2–M4.4 | File operations, linked workspaces, remote editing | Windows preview |
 | M4.5 | Bounded host concurrency and verified resume in one session | Windows preview |
 | M5 | Daily use on Windows | Pending a week of use and real desktop checks |
@@ -24,4 +24,4 @@
 
 ## 中文进度
 
-当前开放 Windows x64 开发预览。[v0.2](docs/V0.2_PRODUCT_AND_DEVELOPMENT.md) 改进了系统粘贴、终端文件传输、工作区恢复和[设置页面](docs/SETTINGS.md)。[验收记录](docs/VALIDATION.md)区分自动化结果和实机待办。下一步是 Windows 日常试用、输入法和跨窗口拖放验收。macOS、Linux 桌面和 Android 在各自完成设备验证后才会提供下载。编译检查和回环测试不能代替实机验收。
+当前开放 Windows x64 开发预览。[v0.2](docs/V0.2_PRODUCT_AND_DEVELOPMENT.md) 改进了系统粘贴、终端文件传输、工作区恢复和[设置页面](docs/SETTINGS.md)。[验收记录](docs/VALIDATION.md)区分自动化结果和实机待办。下一步是 Windows 日常试用、输入法和多屏混合缩放拖放验收。macOS、Linux 桌面和 Android 在各自完成设备验证后才会提供下载。编译检查和回环测试不能代替实机验收。
