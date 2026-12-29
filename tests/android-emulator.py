@@ -53,11 +53,22 @@ def locate(*alternatives, system=False, exact=False):
     for label, rect in labels(system).items():
         if any((term.casefold() == label.casefold() if exact else term.casefold() in label.casefold())
                for term in alternatives):
-            return [int(v) for v in re.findall(r'\d+', rect)]
+            bounds = [int(v) for v in re.findall(r'-?\d+', rect)]
+            if len(bounds) == 4 and bounds[2] > bounds[0] >= 0 and bounds[3] > bounds[1] >= 0:
+                return bounds
 
 def tap(*names, system=False, exact=False):
-    print('Tap', names[-1])
-    x, y, r, b = wait_for(lambda: locate(*names, system=system, exact=exact))
+    # The accessibility tree can report the new page before WebView applies
+    # its final insets. Wait for two matching layouts, then send a single tap.
+    previous = None
+    def settled():
+        nonlocal previous
+        current = locate(*names, system=system, exact=exact)
+        unchanged = current and current == previous
+        previous = current
+        return current if unchanged else None
+    x, y, r, b = wait_for(settled, timeout=60)
+    print('Tap', names[-1], x, y, r, b)
     adb('shell', 'input', 'tap', str((x+r)//2), str((y+b)//2))
 
 def choose_document(name):
