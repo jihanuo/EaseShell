@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onBeforeUnmount } from 'vue'
+import { ref, onBeforeUnmount, onMounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { LockKeyhole, KeyRound, FolderOpen, RefreshCw, X, Fingerprint } from '@lucide/vue'
 import { tr, message } from './i18n'
@@ -17,6 +17,9 @@ const keys = ref<[string, string][]>(
   draft.value.agentId ? [[draft.value.agentId, draft.value.agentLabel || tr('SSH Agent 密钥')]] : [],
 )
 let version = 0
+onMounted(() => {
+  if (!props.android && draft.value.auth === 'agent' && !draft.value.id && !keys.value.length) void refresh()
+})
 onBeforeUnmount(() => version++)
 function clearFile() {
   draft.value.keyPath = null
@@ -151,7 +154,14 @@ async function refresh() {
           <option value="" disabled>{{ loading ? tr('正在获取密钥…') : tr('选择密钥') }}</option>
           <option v-for="[id, label] in keys" :key="id" :value="id">{{ label }}</option>
         </select>
-        <button type="button" class="ico" :disabled="loading" :title="tr('读取密钥')" @click="refresh">
+        <button
+          type="button"
+          class="ico"
+          :disabled="loading"
+          :aria-label="tr('读取密钥')"
+          :title="tr('读取密钥')"
+          @click="refresh"
+        >
           <RefreshCw />
         </button>
       </div>

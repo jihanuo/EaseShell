@@ -62,8 +62,6 @@
 .phone-work-head,
 .phone-mast > span,
 .phone-sheet header,
-.p-field,
-.p-field > div,
 .p-offer,
 .p-path,
 .p-toggle,
@@ -174,8 +172,7 @@
   min-height: 66px;
   border-radius: 9px;
 }
-.p-row + .p-row::before,
-.p-field + .p-field::before {
+.p-row + .p-row::before {
   content: '';
   position: absolute;
   height: 1px;
@@ -374,33 +371,6 @@
 .phone-files .p-offer {
   margin-top: 0;
   border-radius: 0;
-}
-.p-field {
-  position: relative;
-  min-height: 66px;
-  width: 100%;
-  justify-content: space-between;
-  gap: 10px;
-  border-radius: 0;
-}
-.p-field + .p-field::before {
-  left: 0;
-}
-.p-field small {
-  font-size: var(--small);
-  color: var(--sub);
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.p-field > div:not(.p-toggle) {
-  justify-content: space-between;
-  min-width: 134px;
-  font-variant-numeric: tabular-nums;
-}
-.p-field button svg {
-  width: 17px;
-  height: 17px;
 }
 .p-toggle {
   gap: 2px;
@@ -685,12 +655,6 @@
   font-size: calc(var(--ui-size) + 1px);
   padding: 6px 7px;
 }
-.phone-choices .theme-chip {
-  padding: 4px 8px;
-  font: 15px var(--mono);
-  border-radius: 6px;
-  flex: none;
-}
 .p-danger {
   color: var(--danger);
 }
@@ -757,9 +721,6 @@
   }
   .p-main {
     gap: 8px;
-  }
-  .p-field .p-toggle button {
-    padding-inline: 8px;
   }
 }
 @media (max-height: 460px) {

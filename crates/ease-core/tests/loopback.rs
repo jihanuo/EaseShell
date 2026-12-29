@@ -229,6 +229,22 @@ async fn run() -> Result<()> {
     let root = PathBuf::from(env::var("EASE_TMP")?);
     let pin = probe(host, port).await?;
     ensure!(pin == env::var("EASE_FP")?);
+    let options = ease_core::ConnectionOptions {
+        timeout: Duration::from_secs(5),
+        keepalive: None,
+    };
+    let peer = ease_core::identity_with_timeout(host, port, options.timeout).await?;
+    ensure!(peer.fingerprint == pin);
+    let selected = Session::configured(
+        host,
+        port,
+        "demo",
+        pin.clone(),
+        ease_core::Authentication::Password(password.clone()),
+        options,
+    )
+    .await?;
+    selected.disconnect().await?;
     assert!(
         Session::login(host, port, "demo", "wrong".into(), password.clone(), None)
             .await

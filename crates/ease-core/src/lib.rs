@@ -53,16 +53,15 @@ pub struct Identity {
     pub blob: Vec<u8>,
 }
 pub async fn identity(host: &str, port: u16) -> Result<Identity> {
+    identity_with_timeout(host, port, Duration::from_secs(12)).await
+}
+pub async fn identity_with_timeout(host: &str, port: u16, limit: Duration) -> Result<Identity> {
     let observed = Arc::new(OnceLock::new());
     let verify = Verify {
         pin: None,
         observed: observed.clone(),
     };
-    let _ = timeout(
-        Duration::from_secs(12),
-        client::connect(Arc::default(), (host, port), verify),
-    )
-    .await?;
+    let _ = timeout(limit, client::connect(Arc::default(), (host, port), verify)).await?;
     observed
         .get()
         .cloned()
@@ -86,9 +85,35 @@ async fn wait_for_request(ch: &mut Pty, name: &str) -> Result<()> {
 mod local_agent;
 pub use local_agent::identities as agent_identities;
 
-enum KeySource<'a> {
-    File(&'a Path),
-    Document(&'a str),
+/// One explicit authentication source for each connection. Do not log this value.
+pub enum Authentication<'a> {
+    Password(String),
+    File(&'a Path, String),
+    Document(&'a str, String),
+    Agent(&'a str),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ConnectionOptions {
+    pub timeout: Duration,
+    pub keepalive: Option<Duration>,
+}
+
+impl Default for ConnectionOptions {
+    fn default() -> Self {
+        Self {
+            timeout: Duration::from_secs(15),
+            keepalive: Some(Duration::from_secs(15)),
+        }
+    }
+}
+impl ConnectionOptions {
+    fn client_config(self) -> client::Config {
+        let mut config = client::Config::default();
+        config.keepalive_interval = self.keepalive;
+        config.keepalive_max = 3;
+        config
+    }
 }
 
 impl Session {
@@ -100,16 +125,11 @@ impl Session {
         password: String,
         key: Option<&Path>,
     ) -> Result<Self> {
-        Self::authenticate(
-            host,
-            port,
-            user,
-            pin,
-            password,
-            key.map(KeySource::File),
-            None,
-        )
-        .await
+        let method = match key {
+            Some(path) => Authentication::File(path, password),
+            None => Authentication::Password(password),
+        };
+        Self::configured(host, port, user, pin, method, ConnectionOptions::default()).await
     }
     /// One-time document authorization. Never create a local key file.
     pub async fn login_document(
@@ -120,18 +140,13 @@ impl Session {
         password: String,
         key: &str,
     ) -> Result<Self> {
-        ensure!(
-            !key.is_empty() && key.len() <= 1024 * 1024,
-            "请检查私钥文件"
-        );
-        Self::authenticate(
+        Self::configured(
             host,
             port,
             user,
             pin,
-            password,
-            Some(KeySource::Document(key)),
-            None,
+            Authentication::Document(key, password),
+            ConnectionOptions::default(),
         )
         .await
     }
@@ -142,47 +157,62 @@ impl Session {
         pin: String,
         agent_id: &str,
     ) -> Result<Self> {
-        Self::authenticate(host, port, user, pin, String::new(), None, Some(agent_id)).await
+        Self::configured(
+            host,
+            port,
+            user,
+            pin,
+            Authentication::Agent(agent_id),
+            ConnectionOptions::default(),
+        )
+        .await
     }
-    async fn authenticate(
+    pub async fn configured(
         host: &str,
         port: u16,
         user: &str,
         pin: String,
-        password: String,
-        key: Option<KeySource<'_>>,
-        agent_id: Option<&str>,
+        method: Authentication<'_>,
+        options: ConnectionOptions,
     ) -> Result<Self> {
+        if let Authentication::Document(key, _) = &method {
+            ensure!(
+                !key.is_empty() && key.len() <= 1024 * 1024,
+                "请检查私钥文件"
+            );
+        }
         let verify = Verify {
             pin: Some(pin),
             observed: Arc::default(),
         };
-        let mut config = client::Config::default();
-        config.keepalive_interval = Some(Duration::from_secs(15));
-        config.keepalive_max = 3;
         let mut ssh = timeout(
-            Duration::from_secs(15),
-            client::connect(Arc::new(config), (host, port), verify),
+            options.timeout,
+            client::connect(Arc::new(options.client_config()), (host, port), verify),
         )
         .await?
         .context("无法确认主机身份，已停止连接。")?;
-        if let Some(id) = agent_id {
-            local_agent::login(&mut ssh, user, id).await?;
-            return Ok(Self(ssh));
-        }
-        let auth = if let Some(source) = key {
-            let passphrase = (!password.is_empty()).then_some(password.as_str());
-            let key = match source {
-                KeySource::File(path) => load_secret_key(path, passphrase),
-                KeySource::Document(text) => decode_secret_key(text, passphrase),
+        let key = match method {
+            Authentication::Agent(id) => {
+                local_agent::login(&mut ssh, user, id).await?;
+                return Ok(Self(ssh));
             }
-            .context("无法读取私钥，请检查文件和口令")?;
-            let alg = ssh.best_supported_rsa_hash().await?.flatten();
-            ssh.authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), alg))
-                .await?
-        } else {
-            ssh.authenticate_password(user, password).await?
-        };
+            Authentication::Password(password) => {
+                let auth = ssh.authenticate_password(user, password).await?;
+                ensure!(auth.success(), "认证未通过");
+                return Ok(Self(ssh));
+            }
+            Authentication::File(path, phrase) => {
+                load_secret_key(path, (!phrase.is_empty()).then_some(phrase.as_str()))
+            }
+            Authentication::Document(text, phrase) => {
+                decode_secret_key(text, (!phrase.is_empty()).then_some(phrase.as_str()))
+            }
+        }
+        .context("无法读取私钥，请检查文件和口令")?;
+        let alg = ssh.best_supported_rsa_hash().await?.flatten();
+        let auth = ssh
+            .authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), alg))
+            .await?;
         ensure!(auth.success(), "认证未通过");
         Ok(Self(ssh))
     }

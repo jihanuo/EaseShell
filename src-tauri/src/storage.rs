@@ -1,4 +1,6 @@
+mod behavior;
 use super::{err, R};
+pub use behavior::Behavior;
 use ease_core::Identity;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -49,6 +51,7 @@ pub struct Snapshot {
     terminal_theme: String,
     compact: bool,
     reading: Reading,
+    behavior: Behavior,
     layout: Layout,
     vault: bool,
 }
@@ -105,7 +108,7 @@ impl Store {
         let version = db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?;
         match version {
             0 => db.execute_batch(include_str!("../../docs/design/schema.sql"))?,
-            1..=5 => {
+            1..=6 => {
                 // Keep a consistent, non-overwriting copy for the previous desktop build.
                 let backup = path.with_extension(format!("v{version}.{}.sqlite3", Uuid::new_v4()));
                 db.execute(
@@ -129,7 +132,7 @@ impl Store {
                 )?;
                 }
             }
-            6 => (),
+            7 => (),
             _ => return Err(rusqlite::Error::InvalidQuery),
         }
         if version < 4 {
@@ -140,6 +143,9 @@ impl Store {
         }
         if version < 6 {
             db.execute_batch(include_str!("../../docs/design/upgrade-v6.sql"))?;
+        }
+        if version < 7 {
+            db.execute_batch(include_str!("../../docs/design/upgrade-v7.sql"))?;
         }
         Ok(Self(Mutex::new(db)))
     }
@@ -161,10 +167,10 @@ impl Store {
                 .prepare("SELECT name FROM host_group ORDER BY rowid")?
                 .query_map([], |r| r.get(0))?
                 .collect::<Sql<_>>()?;
-            let (theme, compact, terminal_theme, reading) = db.query_row(
-                "SELECT theme,density='compact',terminal_theme,language,ui_size,terminal_size FROM preferences WHERE id=1",
+            let (theme, compact, terminal_theme, reading, behavior) = db.query_row(
+                "SELECT theme,density='compact',terminal_theme,language,ui_size,terminal_size,behavior FROM preferences WHERE id=1",
                 [],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, Reading {language:r.get(3)?,ui_size:r.get(4)?,terminal_size:r.get(5)?})),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, Reading {language:r.get(3)?,ui_size:r.get(4)?,terminal_size:r.get(5)?}, Behavior::decode(&r.get::<_,String>(6)?))),
             )?;
             Ok(Snapshot {
                 layout: db.query_row(
@@ -184,10 +190,22 @@ impl Store {
                 terminal_theme,
                 compact,
                 reading,
+                behavior,
                 vault: cfg!(windows),
             })
         };
         snapshot().map_err(err)
+    }
+    pub fn connection_options(&self) -> R<ease_core::ConnectionOptions> {
+        let raw: String = self
+            .0
+            .lock()
+            .map_err(err)?
+            .query_row("SELECT behavior FROM preferences WHERE id=1", [], |r| {
+                r.get(0)
+            })
+            .map_err(err)?;
+        Ok(Behavior::decode(&raw).connection_options())
     }
     pub fn layout(&self, v: &Layout) -> R<()> {
         if !(32..=68).contains(&v.ratio) || !(1..=3).contains(&v.parallel) {
@@ -224,8 +242,11 @@ impl Store {
         compact: bool,
         terminal_theme: &str,
         reading: &Reading,
+        behavior: &Behavior,
     ) -> R<()> {
-        if !matches!(reading.language.as_str(), "zh-CN" | "en")
+        let settings = behavior.encode()?;
+        if !matches!(theme, "dark" | "light" | "system")
+            || !matches!(reading.language.as_str(), "zh-CN" | "en")
             || !(14..=18).contains(&reading.ui_size)
             || !(12..=28).contains(&reading.terminal_size)
         {
@@ -243,11 +264,11 @@ impl Store {
             .lock()
             .map_err(err)?
             .execute(
-                "UPDATE preferences SET theme=?,density=?,terminal_theme=?,language=?,ui_size=?,terminal_size=? WHERE id=1",
+                "UPDATE preferences SET theme=?,density=?,terminal_theme=?,language=?,ui_size=?,terminal_size=?,behavior=? WHERE id=1",
                 params![
                     theme,
                     if compact { "compact" } else { "normal" },
-                    terminal_theme,reading.language,reading.ui_size,reading.terminal_size
+                    terminal_theme,reading.language,reading.ui_size,reading.terminal_size,settings
                 ],
             )
             .map_err(err)?;
@@ -539,7 +560,7 @@ mod tests {
         db.0.lock()
             .map_err(err)?
             .execute_batch(
-                &format!("DROP TABLE workspace_item; DROP TABLE workspace_layout; ALTER TABLE preferences DROP COLUMN language;
+                &format!("DROP TABLE workspace_item; DROP TABLE workspace_layout; ALTER TABLE preferences DROP COLUMN behavior; ALTER TABLE preferences DROP COLUMN language;
                      ALTER TABLE preferences DROP COLUMN ui_size;
                      ALTER TABLE preferences DROP COLUMN terminal_size;
                      {}
@@ -569,12 +590,20 @@ mod tests {
             ui_size: 17,
             terminal_size: 22,
         };
-        db.preference("dark", false, "tokyo-night", &reading)?;
+        let custom = Behavior::decode(
+            r#"{"cursor":"underline","wrap":true,"editorSize":17,"connectTimeout":60,"keepAlive":30}"#,
+        );
+        db.preference("dark", false, "tokyo-night", &reading, &custom)?;
         reading.ui_size = 19;
-        assert!(db.preference("dark", false, "auto", &reading).is_err());
+        assert!(db
+            .preference("dark", false, "auto", &reading, &Behavior::default())
+            .is_err());
         drop(db);
         let db = Store::open(&path).map_err(err)?;
         let prefs = db.snapshot()?;
+        assert_eq!(prefs.behavior, custom);
+        assert_eq!(db.connection_options()?.timeout.as_secs(), 60);
+        assert_eq!(db.connection_options()?.keepalive.unwrap().as_secs(), 30);
         assert!(db.english() && prefs.reading.ui_size == 17 && prefs.reading.terminal_size == 22);
         assert!(prefs.theme == "dark" && !prefs.compact && prefs.terminal_theme == "tokyo-night");
         drop(db);

@@ -49,7 +49,7 @@ switch($Action){
  }
  'test-v02' {
   & $PSCommandPath test-m51
-  foreach($suite in @('exchange','desktop-actions','productivity','phone')){
+  foreach($suite in @('exchange','desktop-actions','productivity','phone','settings')){
    node "tests/$suite.mjs"
    Assert-ExitCode
   }

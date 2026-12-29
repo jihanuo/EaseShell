@@ -29,7 +29,8 @@ import {
   Files,
   Clock,
 } from '@lucide/vue'
-import { format, type Entry } from './workspace'
+import { type Entry } from './workspace'
+import { displaySize, displayTime } from './settings'
 import { message, tr, countLabel } from './i18n'
 import PhoneSheet from './PhoneSheet.vue'
 
@@ -131,10 +132,8 @@ function tap(e: Entry) {
   else more(e)
 }
 function details(item: Entry) {
-  const size = item.dir ? tr('文件夹') : item.regular ? format(item.size) : tr('特殊文件')
-  return item.modified
-    ? [size, new Date(item.modified * 1000).toLocaleString('sv-SE').slice(0, 16)].join(' · ')
-    : size
+  const size = item.dir ? tr('文件夹') : item.regular ? displaySize(item.size) : tr('特殊文件')
+  return item.modified ? [size, displayTime(item)].join(' · ') : size
 }
 function back() {
   if (mode.value) {

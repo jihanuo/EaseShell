@@ -8,7 +8,7 @@ mod import;
 mod library;
 mod storage;
 mod terminal;
-use ease_core::{Entry, Session};
+use ease_core::{Authentication, Entry, Session};
 use std::{
     collections::HashMap,
     sync::{
@@ -173,8 +173,9 @@ fn preference(
     compact: bool,
     terminal_theme: String,
     reading: storage::Reading,
+    behavior: storage::Behavior,
 ) -> R<()> {
-    db.preference(&theme, compact, &terminal_theme, &reading)
+    db.preference(&theme, compact, &terminal_theme, &reading, &behavior)
 }
 #[tauri::command]
 fn manage(db: State<Store>, state: State<App>, id: String, action: String) -> R<()> {
@@ -219,7 +220,9 @@ fn manage(db: State<Store>, state: State<App>, id: String, action: String) -> R<
 async fn probe(state: State<'_, App>, db: State<'_, Store>, id: String) -> R<(String, bool, bool)> {
     state.probes.lock().map_err(err)?.remove(&id);
     let h = state.profile(&db, &id)?;
-    let k = ease_core::identity(&h.address, h.port).await.map_err(err)?;
+    let k = ease_core::identity_with_timeout(&h.address, h.port, db.connection_options()?.timeout)
+        .await
+        .map_err(err)?;
     if state.profile(&db, &id)? != h {
         return Err("配置已变化，请重新连接".into());
     }
@@ -295,8 +298,6 @@ async fn connect(
     } else {
         None
     };
-    #[cfg(target_os = "android")]
-    let key: Option<std::path::PathBuf> = None;
     #[cfg(desktop)]
     let key = if let Some(p) = &h.key_path {
         Some(std::path::PathBuf::from(p))
@@ -326,26 +327,20 @@ async fn connect(
         login.secret
     };
     let save = (!login.saved && login.remember && !secret.is_empty()).then(|| secret.clone());
-    let ssh = timeout(Duration::from_secs(30), async {
+    let options = db.connection_options()?;
+    let method = match h.auth.as_str() {
+        "password" => Authentication::Password(secret),
+        #[cfg(desktop)]
+        "key" => Authentication::File(key.as_deref().ok_or("请选择私钥文件")?, secret),
         #[cfg(target_os = "android")]
-        if let Some(ref key) = document {
-            return Session::login_document(&h.address, h.port, &h.user, login.pin, secret, key)
-                .await;
-        }
-        if let Some(agent) = h.agent_id.as_deref() {
-            Session::login_agent(&h.address, h.port, &h.user, login.pin, agent).await
-        } else {
-            Session::login(
-                &h.address,
-                h.port,
-                &h.user,
-                login.pin,
-                secret,
-                key.as_deref(),
-            )
-            .await
-        }
-    })
+        "key" => Authentication::Document(document.as_deref().ok_or("请选择私钥文件")?, secret),
+        "agent" => Authentication::Agent(h.agent_id.as_deref().ok_or("请选择 SSH Agent 密钥")?),
+        _ => return Err("认证方式无效".into()),
+    };
+    let ssh = timeout(
+        options.timeout + Duration::from_secs(15),
+        Session::configured(&h.address, h.port, &h.user, login.pin, method, options),
+    )
     .await
     .map_err(err)?
     .map_err(err)?;

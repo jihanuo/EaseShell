@@ -80,6 +80,23 @@
 * {
   box-sizing: border-box;
 }
+.preferences {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: var(--paper);
+  color: var(--ink);
+  font: var(--ui-size)/1.45 var(--ui);
+  outline: none;
+}
+.pref-sr {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  margin: 0;
+}
 body,
 h2,
 p {
@@ -757,7 +774,9 @@ input::placeholder {
 }
 .ks-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.95fr) minmax(5rem, 0.62fr) minmax(8.8rem, 1fr) minmax(6.5rem, 0.68fr);
+  grid-template-columns:
+    minmax(0, 1.95fr) minmax(var(--size-col, 5rem), 0.62fr) minmax(var(--time-col, 8.8rem), 1fr)
+    minmax(6.5rem, 0.68fr);
   gap: 12px;
   align-items: center;
   text-align: left;
@@ -804,6 +823,17 @@ input::placeholder {
 .ks-entry > span:last-child {
   font: var(--small) var(--mono);
   letter-spacing: 0.2px;
+}
+.ks-columnarea.rawBytes {
+  --size-col: 8.75rem;
+}
+.ks-columnarea.utc {
+  --time-col: 11rem;
+}
+.ks-entry > span:is(:nth-child(2), :nth-child(3)) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .ks-entry.delivered {
   box-shadow: inset 2px 0 var(--good);
@@ -1082,7 +1112,7 @@ body:has(.custom-frame) .ks-modal {
     --sidebar: 211px;
   }
   .ks-grid {
-    grid-template-columns: minmax(0, 1.5fr) 4.7rem 8.5rem 6.4rem;
+    grid-template-columns: minmax(0, 1.5fr) var(--size-col, 4.7rem) var(--time-col, 8.5rem) 6.4rem;
     gap: 6px;
   }
   .ks-tab {
@@ -1165,7 +1195,7 @@ body:has(.custom-frame) .ks-modal {
 }
 @media (max-width: 560px) {
   .ks-grid {
-    grid-template-columns: minmax(0, 1fr) 4.3rem 8rem;
+    grid-template-columns: minmax(0, 1fr) var(--size-col, 4.3rem) var(--time-col, 8rem);
     font-size: var(--small);
   }
   .ks-grid > :last-child {
@@ -1205,7 +1235,7 @@ body:has(.custom-frame) .ks-modal {
 }
 @media (max-width: 380px) {
   .ks-grid {
-    grid-template-columns: minmax(0, 1fr) 61px;
+    grid-template-columns: minmax(0, 1fr) min(48%, var(--size-col, 61px));
   }
   .ks-grid > :nth-child(3) {
     display: none;

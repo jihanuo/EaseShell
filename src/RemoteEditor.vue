@@ -4,6 +4,7 @@ import { DialogRoot, DialogContent, DialogOverlay, DialogPortal, DialogTitle } f
 import { FilePenLine, Search, X, ArrowUp, ArrowDown, Copy, RotateCcw } from '@lucide/vue'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { behavior } from './settings'
 import { tr, message } from './i18n'
 const props = defineProps<{ id: string; path: string; host: string }>()
 const emit = defineEmits<{ close: []; refresh: [] }>()
@@ -19,7 +20,7 @@ const busy = ref(''),
   find = ref(false),
   query = ref(''),
   replacement = ref(''),
-  matchCase = ref(true)
+  matchCase = ref(behavior.matchCase)
 const cursor = ref(0)
 const position = computed(() => {
   const prefix = draft.value?.text.slice(0, cursor.value) || ''
@@ -283,7 +284,13 @@ function track() {
           spellcheck="false"
           autocomplete="off"
           autocapitalize="off"
-          wrap="off"
+          :wrap="behavior.wrap ? 'soft' : 'off'"
+          :style="{
+            tabSize: behavior.tabWidth,
+            fontSize: behavior.editorSize ? behavior.editorSize + 'px' : undefined,
+            whiteSpace: behavior.wrap ? 'pre-wrap' : 'pre',
+            overflowWrap: behavior.wrap ? 'anywhere' : 'normal',
+          }"
           :readonly="!!busy || !!confirm"
           @selectionchange="track"
           @click="track"

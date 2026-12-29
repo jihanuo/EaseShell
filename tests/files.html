@@ -143,6 +143,8 @@
           window.remote = { ...a.document, revision: String(Number(a.document.revision) + 1) }
           return window.remote.revision
         case 'preference':
+          if (window.holdPreference) await new Promise((r) => (window.releasePreference = r))
+          if (window.failPreference) throw 'write failed'
           window.preferenceWrites.push(a)
           break
         case 'save_layout':
@@ -179,6 +181,7 @@
             groups: window.fixtureGroups || [],
             theme: window.fixtureTheme || 'light',
             layout: window.fixtureLayout,
+            behavior: window.fixtureBehavior,
             reading: { language: window.fixtureLanguage || 'zh-CN', uiSize: 15, terminalSize: 16 },
             vault: window.caps?.platform !== 'android',
             terminalTheme: 'auto',

@@ -65,6 +65,15 @@ function Find-Element($name,$kind) {
 }
 function Invoke-Button($name){$button=Find-Element $name 'Button'; $button.SetFocus(); Start-Sleep -Milliseconds 180; $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke();Start-Sleep -Milliseconds 750}
 function Set-InputField($name,$value){(Find-Element $name 'Edit').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($value);Start-Sleep -Milliseconds 500}
+function Open-EaseSettings($name) {
+ $trigger=Find-Element $name 'Button'
+ $pattern=$null
+ if($trigger.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$pattern)){
+   $pattern.Expand()
+ } else {
+   $trigger.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+ }
+}
 function Invoke-FileMenu($name) {
  (Find-Element '更多操作' 'Button').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
  (Find-Element $name 'MenuItem').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -257,21 +266,30 @@ public static class EaseWindowState {
  Invoke-Button '刷新'
  if(!(Get-Elements | Where-Object {$_.Current.Name -like '*welcome.txt*'})){throw 'SFTP lost after terminal close'}
  Invoke-Button '断开连接'
- (Find-Element '设置' 'Button').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+ Open-EaseSettings '设置'
  $null=Find-Element 'English' 'Button'
  (Find-Element 'English' 'Button').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
  Invoke-Button 'Increase interface size'
  Invoke-Button 'Increase terminal size'
+ Invoke-Button 'Editor'
+ (Find-Element '8' 'Button').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
  Invoke-Button 'Close settings'
  Invoke-Button 'Close window'
  if(!$app.WaitForExit(5000)){throw 'App still running'}
  $db=Join-Path $env:EASE_TEST_DATA 'workspace.sqlite3'
  & .venv\Scripts\python.exe -c "import sqlite3,sys; db=sqlite3.connect(sys.argv[1]); assert db.execute('SELECT theme,density,terminal_theme,language,ui_size,terminal_size FROM preferences WHERE id=1').fetchone()==('dark','compact','tokyo-night','en',16,17)" $db
  if($LASTEXITCODE){throw 'Theme or density was not persisted'}
+ & .venv\Scripts\python.exe -c "import sqlite3,sys,json; db=sqlite3.connect(sys.argv[1]); assert json.loads(db.execute('SELECT behavior FROM preferences WHERE id=1').fetchone()[0])['tabWidth']==8" $db
+ if($LASTEXITCODE){throw 'Editor preference was not persisted'}
  $app=Start-EaseTestApp
  $root=Wait-EaseTestWindow $app
  $null=Find-Element 'Standard view' 'Button'
- (Find-Element 'Settings' 'Button').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+ Open-EaseSettings 'Settings'
+ Invoke-Button 'Editor'
+ $width=(Find-Element '8' 'Button').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+ if($width.Current.ToggleState.ToString() -ne 'On'){throw 'Setting not restored after restart'}
+ Write-Output 'Settings page persisted editor width after native restart'
+ Invoke-Button 'General'
  Invoke-Button 'Reset font sizes'
  (Find-Element '简体中文' 'Button').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
  Invoke-Button '关闭设置'

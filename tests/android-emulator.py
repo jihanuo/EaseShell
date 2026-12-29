@@ -98,6 +98,46 @@ def write_document(name, content):
     adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE',
         '-d', 'file:///storage/emulated/0/Download/' + name)
 
+def verify_settings():
+    tap('设置', 'Settings', exact=True)
+    tap('连接与会话', 'Connections', exact=True)
+    wait_for(lambda: locate('默认认证方式', 'Default authentication'))
+    back()
+    tap('终端', 'Terminal', exact=True)
+    wait_for(lambda: locate('终端预览', 'Terminal preview', 'demo@dev'))
+    back()
+    wait_for(lambda: locate('连接与会话', 'Connections', exact=True))
+    tap('主机', 'Hosts', exact=True)
+    wait_for(lambda: locate('添加主机', 'Add host'))
+    print('Verified Android settings, terminal preview and native Back navigation')
+
+def save_document():
+    seen=set()
+    def save():
+        controls=nodes()
+        visible=[n.get('text') or n.get('content-desc') for n in controls
+                 if n.get('password') != 'true' and (n.get('text') or n.get('content-desc'))]
+        summary=' | '.join(visible)[:700]
+        if summary not in seen and len(seen)<5:
+            print('Save surface:', summary)
+            seen.add(summary)
+        for n in controls:
+            if 'documentsui' not in n.get('package',''):
+                continue
+            if (n.get('resource-id','').endswith(':id/button1') or
+                (n.get('text') or n.get('content-desc') or '').casefold() in ('save', '保存')):
+                if n.get('enabled') == 'true':
+                    return [int(v) for v in re.findall(r'\d+', n.get('bounds'))]
+    try:
+        x,y,r,b=wait_for(save, timeout=45)
+    except TimeoutError:
+        if locate('返回列表', 'Back to list'):
+            tap('返回列表', 'Back to list')
+            tap('传输', 'Transfers', exact=True)
+            print('Android transfer results:', list(labels())[:26])
+        raise
+    adb('shell','input','tap',str((x+r)//2),str((y+b)//2))
+
 def verify_sftp():
     port = os.environ['EASE_PORT']
     adb('reverse', 'tcp:24022', 'tcp:' + port)
@@ -146,8 +186,9 @@ def verify_sftp():
     print('Verified the exact file content uploaded via ACTION_OPEN_DOCUMENT')
     tap('welcome.txt')
     tap('保存到设备', 'Save to device')
+    wait_for(lambda: locate('下载自', 'Download from'))
     tap('下载', 'Download', exact=True)
-    tap('Save', system=True, exact=True)
+    save_document()
     wait_for(lambda: 'welcome.txt' in adb('shell', 'ls', '/sdcard/Download'))
     wait_for(lambda: adb('exec-out', 'cat', '/sdcard/Download/welcome.txt') == 'EaseShell')
     print('Verified the downloaded bytes via ACTION_CREATE_DOCUMENT')
@@ -155,10 +196,10 @@ def verify_sftp():
     wait_for(lambda: locate('Tab', exact=True))
     tap('文件', 'Files', exact=True)
     wait_for(lambda: locate('welcome.txt'))
-    tap('welcome.txt')
+    tap('welcome.txt 的操作', 'Actions for welcome.txt')
     wait_for(lambda: locate('保存到设备', 'Save to device'))
     back()
-    wait_for(lambda: locate('上传', 'Upload', exact=True))
+    wait_for(lambda: locate('上传', 'Upload', exact=True) or locate('选中项操作','Selection actions'))
     print('Switched between terminal and files and dismissed the file action sheet with Back')
 
 adb('wait-for-device', timeout=150)
@@ -185,6 +226,7 @@ try:
     tap('关闭弹窗', 'Close dialog', 'Close')
     wait_for(lambda: locate('添加主机', 'Add host'))
     print('Cancelled document selection and returned to the host list')
+    verify_settings()
     verify_sftp()
 except Exception:
     # This emulator has no accounts, files, profiles, or user data.

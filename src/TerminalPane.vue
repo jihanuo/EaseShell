@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { behavior, fontFamily } from './settings'
 import { tr, message, countLabel, terminalSize } from './i18n'
 import { computed, ref, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { terminalScheme } from './terminalThemes'
@@ -68,19 +69,47 @@ const scheme = computed(() => terminalScheme(props.schemeId, props.dark ?? true)
 const term = new Terminal({
   // Required by addon-search for highlight decorations.
   allowProposedApi: true,
-  fontFamily: '"Cascadia Mono",Consolas,Menlo,monospace',
+  fontFamily: fontFamily.value,
   fontSize: terminalSize.value,
-  lineHeight: 1.14,
-  cursorBlink: true,
-  scrollback: 10000,
+  lineHeight: behavior.lineHeight / 100,
+  cursorStyle: behavior.cursor,
+  cursorBlink: behavior.blink,
+  scrollback: behavior.scrollback,
+  scrollOnUserInput: behavior.scrollOnInput,
   theme: scheme.value.colors,
   minimumContrastRatio: 4.5,
 })
-watch(terminalSize, (size) => {
+watch([terminalSize, fontFamily, () => behavior.lineHeight], ([size, font, height]) => {
   term.options.fontSize = size
+  term.options.fontFamily = font
+  term.options.lineHeight = height / 100
   cancelAnimationFrame(frame)
   frame = requestAnimationFrame(resize)
 })
+watch(
+  () => behavior.cursor,
+  (value) => {
+    term.options.cursorStyle = value
+  },
+)
+watch(
+  () => behavior.blink,
+  (value) => {
+    term.options.cursorBlink = value && !ended
+  },
+)
+watch(
+  () => behavior.scrollback,
+  (value) => {
+    term.options.scrollback = value
+  },
+)
+watch(
+  () => behavior.scrollOnInput,
+  (value) => {
+    term.options.scrollOnUserInput = value
+  },
+)
 watch(scheme, (next, previous) => {
   term.options.theme = next.colors
   if (next.dark !== previous.dark && query.value) find(false, true)
@@ -332,6 +361,49 @@ async function readClipboard() {
     emit('notice', '无法读取剪贴板，可尝试 Shift+Insert')
   }
 }
+function rightClick(event: MouseEvent) {
+  if (
+    props.android ||
+    !behavior.rightPaste ||
+    event.shiftKey ||
+    event.button !== 2 ||
+    term.modes.mouseTrackingMode !== 'none' ||
+    !ready.value ||
+    props.blocked ||
+    props.passive ||
+    !props.visible
+  )
+    return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+  void readClipboard()
+}
+let selecting = false
+function startSelection(event: PointerEvent) {
+  selecting = event.button === 0 && behavior.copySelection && !props.android
+}
+function endSelection(event: PointerEvent) {
+  const copyNow = selecting && event.button === 0
+  selecting = false
+  if (copyNow && props.visible && !props.blocked && !props.passive && term.hasSelection()) void copy()
+}
+const touchKeys = computed(() => {
+  const main = ['Esc', 'Tab', 'Ctrl', 'Alt', '←', '↑', '↓', '→']
+  const symbols = ['/', '-', '|', '~', '_', '&', ':']
+  return behavior.touchKeys === 'basic'
+    ? main
+    : behavior.touchKeys === 'symbols'
+      ? [...symbols, ...main]
+      : [...main, ...symbols]
+})
+watch(
+  () => behavior.touchKeys,
+  () => {
+    modifier.value = ''
+  },
+)
+const shortcutLabel = (value: string) =>
+  navigator.platform.startsWith('Mac') ? value.replace('Ctrl+Shift+', '⌘') : value
 function onPaste(e: ClipboardEvent) {
   e.preventDefault()
   e.stopPropagation()
@@ -448,7 +520,7 @@ onBeforeUnmount(() => {
       <button
         class="ico"
         :aria-label="tr('复制选区')"
-        :title="tr('复制选区  Ctrl+Shift+C')"
+        :title="shortcutLabel(tr('复制选区  Ctrl+Shift+C'))"
         :disabled="!selected"
         @click="copy"
       >
@@ -457,7 +529,7 @@ onBeforeUnmount(() => {
       <button
         class="ico"
         :aria-label="tr('粘贴')"
-        :title="tr('粘贴  Ctrl+Shift+V')"
+        :title="shortcutLabel(tr('粘贴  Ctrl+Shift+V'))"
         :disabled="!ready"
         @click="readClipboard"
       >
@@ -466,7 +538,7 @@ onBeforeUnmount(() => {
       <button
         class="ico"
         :aria-label="tr('搜索终端')"
-        :title="tr('搜索终端  Ctrl+Shift+F')"
+        :title="shortcutLabel(tr('搜索终端  Ctrl+Shift+F'))"
         :aria-pressed="searching"
         @click="searching ? hideSearch() : showSearch()"
       >
@@ -484,6 +556,10 @@ onBeforeUnmount(() => {
           class="ks-console ks-pty"
           :style="{ backgroundColor: scheme.colors.background, color: scheme.colors.foreground }"
           @paste.capture="onPaste"
+          @contextmenu.capture="rightClick"
+          @pointerdown.capture="startSelection"
+          @pointerup="endSelection"
+          @pointercancel="selecting = false"
           @keydown.stop
           @drop.prevent
         ></div>
@@ -585,7 +661,12 @@ onBeforeUnmount(() => {
       <button class="ico" :aria-label="tr('关闭搜索')" @click="hideSearch"><X /></button>
     </div>
   </div>
-  <div v-if="android && !passive" class="touch-strip" :aria-label="tr('终端按键')" role="group">
+  <div
+    v-if="android && !passive && behavior.touchKeys !== 'off'"
+    class="touch-strip"
+    :aria-label="tr('终端按键')"
+    role="group"
+  >
     <button
       :aria-label="selected ? tr('复制选区') : tr('粘贴')"
       @pointerdown.prevent
@@ -595,7 +676,7 @@ onBeforeUnmount(() => {
     </button>
     <button
       type="button"
-      v-for="key in ['Esc', 'Tab', 'Ctrl', 'Alt', '←', '↑', '↓', '→', '/', '-', '|', '~', '_', '&', ':']"
+      v-for="key in touchKeys"
       :key="key"
       :disabled="!ready || !!blocked || !!pending"
       :aria-pressed="key === 'Ctrl' || key === 'Alt' ? modifier === key : undefined"

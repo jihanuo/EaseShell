@@ -50,6 +50,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DialogRoot,
+  DialogTrigger,
   DialogPortal,
   DialogOverlay,
   DialogContent,
@@ -128,7 +129,19 @@ import {
 
 import Permissions from './Permissions.vue'
 import { terminalDirectory, folderCommand } from './workspace'
-import Preferences from './Preferences.vue'
+import {
+  behavior,
+  defaults,
+  mode,
+  dark,
+  compact,
+  terminalTheme,
+  parallel,
+  displaySize,
+  displayTime,
+  preferenceWriter,
+} from './settings'
+const Preferences = defineAsyncComponent(() => import('./Preferences.vue'))
 import { tr, message, countLabel, language, uiSize, terminalSize } from './i18n'
 import WindowControls from './WindowControls.vue'
 import ThemePicker from './ThemePicker.vue'
@@ -191,6 +204,7 @@ const hosts = ref<Host[]>([]),
   tabs = ref<Tab[]>([]),
   jobs = ref<Job[]>([])
 const settingsOpen = ref(false)
+const settingsPage = ref<{ back: () => boolean }>()
 const importing = ref(false)
 const recentHosts = computed(() =>
   [...hosts.value]
@@ -237,17 +251,22 @@ async function copySsh(h: Host) {
     tell(e)
   }
 }
-const mode = ref('dark'),
-  terminalTheme = ref('auto'),
-  previewTheme = ref<string | null>(null),
-  compact = ref(false),
+const previewTheme = ref<string | null>(null),
   folded = ref(false),
   mobileNav = ref(false),
   vault = ref(false)
 const active = ref(''),
   focusedHost = ref(''),
   current = computed(() => tabs.value.find((t) => t.id === active.value))
-const blank = { ...fresh(), ...folderState() }
+function newFolder() {
+  return {
+    ...folderState(),
+    hidden: behavior.showHidden,
+    sort: behavior.sortBy,
+    asc: behavior.sortBy === 'name',
+  }
+}
+const blank = { ...fresh(), ...newFolder() }
 const fileTab = computed(() => (current.value?.id.startsWith('f') ? current.value : undefined))
 const splitTerm = computed(() => {
   const tab = fileTab.value
@@ -324,7 +343,7 @@ function dualPane() {
   singlePane()
   f.dual = true
   if (!f.right) {
-    f.right = reactive({ ...f.h, ...folderState() })
+    f.right = reactive({ ...f.h, ...newFolder() })
     void load(f.right, f.h.path)
   } else void load(f.right, f.right.path || f.h.path)
 }
@@ -474,12 +493,16 @@ function resetSecret() {
   remember.value = false
 }
 
+function newHost(): Host {
+  const auth = behavior.defaultAuth
+  return { ...fresh(), auth: android.value && auth === 'agent' ? 'password' : auth }
+}
 const quickHost = computed(() => {
   const raw = sidebarQuery.value.trim()
   if (!/^ssh:\/\//i.test(raw) && !raw.includes('@') && !raw.includes(':')) return
   const parsed = destination(raw)
   if (parsed && !parsed.address.includes('%'))
-    return { ...fresh(), address: parsed.address, port: parsed.port || 22, user: parsed.user || '' }
+    return { ...newHost(), address: parsed.address, port: parsed.port || 22, user: parsed.user || '' }
 })
 function quickConnect() {
   if (!quickHost.value || busy.value) return
@@ -524,7 +547,10 @@ async function reload() {
   groups.value = [...data.groups, '']
   for (const g of groups.value) groupOpen[g] ??= true
   if (!loaded) {
-    mode.value = data.theme === 'light' ? 'light' : 'dark'
+    mode.value = ['light', 'system'].includes(data.theme) ? data.theme : 'dark'
+    Object.assign(behavior, defaults, data.behavior)
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted')
+      behavior.notifications = false
     terminalTheme.value = themeId(data.terminalTheme)
     compact.value = data.compact
     language.value = data.reading?.language ?? 'zh-CN'
@@ -539,22 +565,38 @@ async function reload() {
     loaded = true
   }
 }
+function preferenceError() {
+  tell('设置未保存，请重试')
+}
+const writePreferences = preferenceWriter('preference', preferenceError)
+const writeLayout = preferenceWriter('save_layout', preferenceError)
+function savePreferences() {
+  if (loaded)
+    void writePreferences({
+      theme: mode.value,
+      compact: compact.value,
+      terminalTheme: terminalTheme.value,
+      reading: { language: language.value, uiSize: uiSize.value, terminalSize: terminalSize.value },
+      behavior: { ...behavior },
+    })
+}
+function retrySettings() {
+  savePreferences()
+  saveLayout()
+}
 watch(
-  [mode, compact, terminalTheme, language, uiSize, terminalSize],
+  [dark, language, uiSize],
   () => {
-    document.documentElement.dataset.ease = mode.value
+    document.documentElement.dataset.ease = dark.value ? 'dark' : 'light'
     document.documentElement.lang = language.value
     document.documentElement.style.setProperty('--ui-size', uiSize.value + 'px')
-    if (loaded)
-      invoke('preference', {
-        theme: mode.value,
-        compact: compact.value,
-        terminalTheme: terminalTheme.value,
-        reading: { language: language.value, uiSize: uiSize.value, terminalSize: terminalSize.value },
-      }).catch(tell)
   },
   { flush: 'sync', immediate: true },
 )
+watch([mode, compact, terminalTheme, language, uiSize, terminalSize, behavior], savePreferences, {
+  flush: 'sync',
+  deep: true,
+})
 const sort = computed(() => host.value.sort),
   asc = computed(() => host.value.asc)
 function selectSort(field: typeof sort.value) {
@@ -567,7 +609,7 @@ function sorted(h: View) {
     .filter((e) => h.hidden || !e.name.startsWith('.'))
     .filter((e) => e.name.toLowerCase().includes(h.filter.toLowerCase()))
     .sort((a, b) => {
-      if (a.dir !== b.dir) return a.dir ? -1 : 1
+      if (behavior.foldersFirst && a.dir !== b.dir) return a.dir ? -1 : 1
       return (
         (h.asc ? 1 : -1) *
         (h.sort === 'name'
@@ -681,7 +723,7 @@ function restoreGroup(item: SavedItem) {
     const profile = h ?? { ...fresh(), ...row.host, name: endpoint(row.host) }
     return {
       id: 'w' + crypto.randomUUID(),
-      h: { ...profile, ...folderState() },
+      h: { ...profile, ...newFolder() },
       ended: '',
       ready: false,
       title: row.title || undefined,
@@ -702,7 +744,7 @@ function realize(tab: Tab, h: Host) {
   const configs = list.map((t) => t.pending!.row)
   for (const t of list) {
     const row = t.pending!.row
-    t.h = { ...h, ...folderState() }
+    t.h = { ...h, ...newFolder() }
     t.ended = ''
     t.pending = undefined
     t.id = (row.files ? 'f' : 't') + crypto.randomUUID()
@@ -711,7 +753,7 @@ function realize(tab: Tab, h: Host) {
       if (row.right) {
         t.dual = true
         t.side = row.side === 1 ? 1 : 0
-        t.right = { ...h, ...folderState() }
+        t.right = { ...h, ...newFolder() }
         void load(t.right, row.right)
       }
     }
@@ -750,7 +792,7 @@ async function goPlace(item: SavedItem) {
   f.pair = undefined
   f.side = 0
   f.dual = true
-  f.right ??= { ...h, ...folderState() }
+  f.right ??= { ...h, ...newFolder() }
   await Promise.all([load(f.h, path), load(f.right, right)])
 }
 function activateRecord(item: SavedItem) {
@@ -926,9 +968,6 @@ const panels = computed(() => {
   })
 })
 const rows = computed(() => panels.value[side.value]?.rows ?? [])
-function displayTime(x: { modified?: number | null }) {
-  return x.modified == null ? '—' : new Date(x.modified * 1000).toLocaleString('sv-SE').slice(0, 16)
-}
 const windowsDesktop = navigator.platform.startsWith('Win')
 const customFrame = windowsDesktop && isTauri()
 const lists = new WeakMap<View, HTMLElement>()
@@ -1059,6 +1098,12 @@ const dock = ref<Dock>()
 const terminals = new Map<string, TermAPI>()
 const dropTerminal = ref('')
 const recent = reactive(new Map<string, string[]>())
+watch(
+  () => behavior.recentDirs,
+  (enabled) => {
+    if (!enabled) recent.clear()
+  },
+)
 const savedItems = ref<SavedItem[]>([])
 const termDownload = ref<{
   tab: Tab
@@ -1532,7 +1577,7 @@ function searchKeys(e: KeyboardEvent) {
   if (e.isComposing) return
   if (e.key === 'Enter' && firstResult.value && !e.repeat) {
     e.preventDefault()
-    void open(firstResult.value, e.shiftKey)
+    void open(firstResult.value, e.shiftKey !== behavior.openFiles)
   } else if (e.key === 'Enter' && !e.repeat && quickHost.value) {
     e.preventDefault()
     quickConnect()
@@ -1659,19 +1704,17 @@ const commands = computed<WorkspaceCommand[]>(() => {
       run: () => toggleSidebar(folded.value),
     },
     {
-      title: mode.value === 'light' ? tr('深色模式') : tr('浅色模式'),
-      icon: mode.value === 'light' ? Moon : Sun,
+      title: !dark.value ? tr('深色模式') : tr('浅色模式'),
+      icon: !dark.value ? Moon : Sun,
       run: () => {
-        mode.value = mode.value === 'light' ? 'dark' : 'light'
+        mode.value = !dark.value ? 'dark' : 'light'
       },
     },
     {
       title: tr('设置'),
       icon: Settings,
-      run: () => {
-        folded.value = false
-        settingsOpen.value = true
-      },
+      detail: mac ? '⌘ ,' : 'Ctrl ,',
+      run: openSettings,
     },
   )
   if (tabs.value.length > 1)
@@ -1698,6 +1741,10 @@ const commands = computed<WorkspaceCommand[]>(() => {
     })
   return actions
 })
+function openSettings() {
+  if (android.value) phonePage.value = 'settings'
+  else settingsOpen.value = true
+}
 function workspaceKeys(e: KeyboardEvent) {
   if (e.key === 'Escape' && readingPaste && !e.isComposing) {
     ++intakeKey
@@ -1722,7 +1769,8 @@ function workspaceKeys(e: KeyboardEvent) {
     return
   const key = e.key.toLowerCase()
   let perform: (() => unknown) | undefined
-  if (e.shiftKey && key === 'p')
+  if (!e.shiftKey && key === ',') perform = openSettings
+  else if (e.shiftKey && key === 'p')
     perform = () => {
       palette.value = true
     }
@@ -1942,7 +1990,7 @@ function closeModal() {
 function edit(h?: Host) {
   resetSecret()
   saved.value = false
-  draft.value = h ? { ...h } : fresh()
+  draft.value = h ? { ...h } : newHost()
   if (!h && groups.value.length === 2) draft.value.group = groups.value[0]
   show('host')
 }
@@ -1972,7 +2020,7 @@ function restartTab(tab: Tab) {
 }
 async function open(
   h: Host,
-  file = false,
+  file = behavior.openFiles,
   extra = false,
   retry?: Tab,
   credentials?: { secret: string; remember: boolean },
@@ -2084,7 +2132,7 @@ function openTab(h: Host, file: boolean, extra = false, prepared = false) {
     return
   }
   const id = (file ? 'f' : 't') + crypto.randomUUID()
-  const view = reactive({ ...h, ...folderState() })
+  const view = reactive({ ...h, ...newFolder() })
   const adjacent = tabs.value.findIndex((t) => t.h.id === h.id && t.id === active.value)
   tabs.value.splice(file && adjacent >= 0 ? adjacent + 1 : tabs.value.length, 0, {
     ordinal: ++nextOrdinal,
@@ -2165,7 +2213,8 @@ function setDirectory(h: View, p: string, items: Entry[], via?: 'past' | 'future
     const el = lists.get(h)
     if (el) el.scrollTop = 0
   }
-  recent.set(h.id, [p, ...(recent.get(h.id) || []).filter((s) => s !== p)].slice(0, 12))
+  if (behavior.recentDirs)
+    recent.set(h.id, [p, ...(recent.get(h.id) || []).filter((s) => s !== p)].slice(0, 12))
   h.entries = items
   h.selected = h.selected.filter((x) => items.some((e) => e.name === x))
 }
@@ -2323,7 +2372,7 @@ async function preview(
       throw new Error('目标已切换，请重新选择')
     await unchanged(extra.stamp)
     if (!guard() || actual !== p) throw new Error('目录已变化，请重新选择')
-    skipExisting.value = false
+    skipExisting.value = behavior.skipExisting
     const f: Flow = {
       existing,
       h,
@@ -2336,6 +2385,7 @@ async function preview(
       rejected,
     }
     if (
+      !behavior.confirmUploads &&
       (kind === 'drop' || kind === 'paste') &&
       !extra.cut &&
       !rejected.length &&
@@ -2514,7 +2564,6 @@ const summary = computed(() =>
     .join(' · '),
 )
 
-const notifications = ref(false)
 const watching = reactive(new Set<string>())
 const highlightedBatch = ref('')
 const completedBatches = new Set<string>()
@@ -2527,13 +2576,13 @@ function openBatch(batch: string) {
   )
 }
 async function optIn() {
-  if (notifications.value) {
-    notifications.value = false
+  if (behavior.notifications) {
+    behavior.notifications = false
     return
   }
   try {
     if (typeof Notification !== 'undefined' && (await Notification.requestPermission()) === 'granted') {
-      notifications.value = true
+      behavior.notifications = true
       return
     }
   } catch {
@@ -2542,7 +2591,7 @@ async function optIn() {
   tell('系统通知不可用，保留应用内提醒')
 }
 function showNotification(label: string, click: () => void) {
-  if (!notifications.value || typeof Notification === 'undefined' || Notification.permission !== 'granted')
+  if (!behavior.notifications || typeof Notification === 'undefined' || Notification.permission !== 'granted')
     return
   try {
     const event = new Notification('EaseShell', { body: label })
@@ -2552,7 +2601,7 @@ function showNotification(label: string, click: () => void) {
       click()
     }
   } catch {
-    notifications.value = false
+    behavior.notifications = false
   }
 }
 function batchAlert(j: Job) {
@@ -2673,12 +2722,11 @@ function clearDone() {
     return false
   })
 }
-const parallel = ref(2)
 function saveLayout() {
   if (loaded)
-    invoke('save_layout', {
+    void writeLayout({
       layout: { ratio: ratio.value, folded: folded.value, parallel: parallel.value },
-    }).catch(tell)
+    })
 }
 function setRatio(value: number) {
   ratio.value = Math.min(68, Math.max(32, value))
@@ -2997,7 +3045,7 @@ async function submit(andConnect = false) {
         const temp = await invoke<Host>('temporary_host', { host: { ...h, keyPath: null } })
         busy.value = false
         sidebarQuery.value = ''
-        await open(temp, false, false, undefined, { secret: secret.value, remember: false })
+        await open(temp, behavior.openFiles, false, undefined, { secret: secret.value, remember: false })
         return
       }
       const id = await invoke<string>('save_host', {
@@ -3016,7 +3064,7 @@ async function submit(andConnect = false) {
         busy.value = false
         await open(
           hosts.value.find((v) => v.id === id)!,
-          false,
+          behavior.openFiles,
           false,
           undefined,
           { secret: secret.value, remember: remember.value },
@@ -3298,8 +3346,7 @@ onBeforeUnmount(() => {
       ref="phoneFrame"
       v-model:page="phonePage"
       v-model:query="sidebarQuery"
-      v-model:mode="mode"
-      v-model:theme="terminalTheme"
+      @retry-settings="retrySettings"
       :hosts="hosts"
       :tabs="tabs"
       :current="current"
@@ -3536,7 +3583,7 @@ onBeforeUnmount(() => {
                   >
                     <button
                       class="ks-name"
-                      :title="tr('{0} · 双击打开终端', h.address)"
+                      :title="tr(behavior.openFiles ? '{0} · 双击打开文件' : '{0} · 双击打开终端', h.address)"
                       @click="focusedHost = h.id"
                       @dblclick="open(h)"
                       @keydown.enter.prevent="open(h)"
@@ -3561,17 +3608,19 @@ onBeforeUnmount(() => {
                     </button>
                     <button
                       class="ico ks-browse"
-                      :aria-label="tr('打开 {0} 文件', h.name)"
-                      :title="tr('打开文件')"
-                      @click="open(h, true)"
+                      :aria-label="tr(behavior.openFiles ? '打开 {0} 终端' : '打开 {0} 文件', h.name)"
+                      :title="tr(behavior.openFiles ? '打开终端' : '打开文件')"
+                      @click="open(h, !behavior.openFiles)"
                     >
-                      <FolderOpen />
+                      <component :is="behavior.openFiles ? Terminal : FolderOpen" />
                     </button>
                   </div>
                 </ContextMenuTrigger>
                 <ContextMenuPortal
                   ><ContextMenuContent class="ks-pop" :collision-padding="10">
-                    <ContextMenuItem @select="open(h)"><Terminal />{{ tr('打开终端') }}</ContextMenuItem>
+                    <ContextMenuItem @select="open(h, false)"
+                      ><Terminal />{{ tr('打开终端') }}</ContextMenuItem
+                    >
                     <ContextMenuItem @select="open(h, true)"
                       ><FolderOpen />{{ tr('打开文件') }}</ContextMenuItem
                     >
@@ -3612,7 +3661,9 @@ onBeforeUnmount(() => {
         <p v-if="sidebarQuery.trim() && !firstResult && !quickHost" class="ks-empty">
           {{ tr('未找到主机') }}
         </p>
-        <div v-if="firstResult" class="ks-hints">{{ tr('Enter 终端　Shift+Enter 文件') }}</div>
+        <div v-if="firstResult" class="ks-hints">
+          {{ tr(behavior.openFiles ? 'Enter 文件　Shift+Enter 终端' : 'Enter 终端　Shift+Enter 文件') }}
+        </div>
       </div>
       <div class="ks-bottom">
         <button
@@ -3628,7 +3679,7 @@ onBeforeUnmount(() => {
           <ThemePicker
             v-if="(isFiles && !splitTerm) || !active"
             v-model="terminalTheme"
-            :dark="mode === 'dark'"
+            :dark="dark"
             @preview="previewTheme = $event"
           />
           <button
@@ -3641,13 +3692,41 @@ onBeforeUnmount(() => {
           </button>
           <button
             class="ico"
-            :aria-label="mode === 'light' ? tr('深色模式') : tr('浅色模式')"
-            :title="mode === 'light' ? tr('深色模式') : tr('浅色模式')"
-            @click="mode = mode === 'light' ? 'dark' : 'light'"
+            :aria-label="!dark ? tr('深色模式') : tr('浅色模式')"
+            :title="!dark ? tr('深色模式') : tr('浅色模式')"
+            @click="mode = !dark ? 'dark' : 'light'"
           >
-            <component :is="mode === 'light' ? Moon : Sun" />
+            <component :is="!dark ? Moon : Sun" />
           </button>
-          <Preferences v-model:open="settingsOpen" :terminal="!!active && (!isFiles || !!splitTerm)" />
+          <DialogRoot v-model:open="settingsOpen">
+            <DialogTrigger
+              class="ico"
+              :aria-label="tr('设置')"
+              :title="tr('设置') + (mac ? '  ⌘,' : '  Ctrl+,')"
+              ><Settings
+            /></DialogTrigger>
+            <DialogPortal>
+              <DialogContent
+                class="preferences"
+                :aria-describedby="undefined"
+                @close-auto-focus="!!active && (!isFiles || !!splitTerm) && $event.preventDefault()"
+                @escape-key-down="settingsPage?.back() && $event.preventDefault()"
+                @interact-outside.prevent
+              >
+                <DialogTitle class="pref-sr">{{ tr('设置') }}</DialogTitle>
+                <Preferences
+                  ref="settingsPage"
+                  :frame="customFrame"
+                  :export-files="caps.pasteRemoteIntoOs"
+                  :notice="toast"
+                  @retry="retrySettings"
+                  @close="settingsOpen = false"
+                  @notice="tell"
+                  @notifications="optIn"
+                />
+              </DialogContent>
+            </DialogPortal>
+          </DialogRoot>
         </div>
       </div>
     </aside>
@@ -3672,10 +3751,17 @@ onBeforeUnmount(() => {
             <button @click="edit()"><Plus />{{ tr('添加主机') }}</button>
           </div>
           <div class="recent" v-for="h in recentHosts" :key="h.id">
-            <button @click="open(h)" :title="tr('打开 {0} 终端', h.name)">
+            <button
+              @click="open(h)"
+              :title="tr(behavior.openFiles ? '打开 {0} 文件' : '打开 {0} 终端', h.name)"
+            >
               <component :is="h.pinned ? Pin : Server" /><strong>{{ h.name }}</strong
               ><small>{{ h.user }}@{{ h.address }}</small></button
-            ><button :title="tr('打开文件')" @click="open(h, true)"><FolderOpen />{{ tr('文件') }}</button>
+            ><button v-if="behavior.openFiles" :title="tr('打开终端')" @click="open(h, false)">
+              <Terminal />{{ tr('终端') }}</button
+            ><button v-else :title="tr('打开文件')" @click="open(h, true)">
+              <FolderOpen />{{ tr('文件') }}
+            </button>
           </div>
           <button v-if="workspaces.length" class="launch-action" @click="showLibrary('workspace')">
             <Columns2 />{{ tr('打开工作区…') }}
@@ -3728,7 +3814,7 @@ onBeforeUnmount(() => {
           :id="t.h.id"
           :visible="visibleTerm(t)"
           :name="t.h.name"
-          :dark="mode === 'dark'"
+          :dark="dark"
           :scheme-id="visibleTerm(t) && previewTheme ? previewTheme : terminalTheme"
           :passive="twin === t"
           :blocked="
@@ -3755,7 +3841,7 @@ onBeforeUnmount(() => {
               v-if="visibleTerm(t)"
               terminal
               v-model="terminalTheme"
-              :dark="mode === 'dark'"
+              :dark="dark"
               @preview="previewTheme = $event"
             />
           </template>
@@ -4130,7 +4216,7 @@ onBeforeUnmount(() => {
           <label><input type="checkbox" v-model="diffOnly" />{{ tr('仅显示差异') }}</label>
           <button class="ico" :aria-label="tr('退出比较')" @click="comparison = undefined"><X /></button>
         </div>
-        <div class="ks-columnarea">
+        <div class="ks-columnarea" :class="{ rawBytes: behavior.exactSize, utc: behavior.utc }">
           <FileMenu
             :items="selectedEntries(host)"
             :locked="busy || host.loading || !!host.error"
@@ -4200,7 +4286,9 @@ onBeforeUnmount(() => {
                     message(difference.get(entry.name))
                   }}</small></span
                 >
-                <span>{{ format(entry.dir ? null : entry.size) }}</span><span>{{ displayTime(entry) }}</span
+                <span :title="behavior.exactSize && !entry.dir ? displaySize(entry.size) : undefined">{{
+                  displaySize(entry.dir ? null : entry.size)
+                }}</span><span>{{ displayTime(entry) }}</span
                 ><span>{{ entry.mode }}</span>
               </button>
               <p v-if="host.error || host.loading" class="ks-empty">
@@ -4588,7 +4676,7 @@ onBeforeUnmount(() => {
                   {{ tr('（不含目录）') }}
                 </p>
                 <p v-for="e in rows.filter((e) => selected.includes(e.name))" :key="e.name">
-                  {{ e.mode }} · {{ format(e.dir ? null : e.size) }} · {{ displayTime(e) }}
+                  {{ e.mode }} · {{ displaySize(e.dir ? null : e.size) }} · {{ displayTime(e) }}
                 </p></template
               >
               <p v-if="modal === 'toPath'" dir="ltr">{{ promptPath }}</p>
@@ -4649,7 +4737,7 @@ onBeforeUnmount(() => {
                 >
                 <div class="batch-actions">
                   <label
-                    ><input type="checkbox" :checked="notifications" @change="optIn" />{{
+                    ><input type="checkbox" :checked="behavior.notifications" @change="optIn" />{{
                       tr('系统通知')
                     }}</label
                   >

@@ -1,19 +1,16 @@
 <script setup lang="ts">
-import { computed, ref, watch, nextTick } from 'vue'
+import { computed, ref, watch, nextTick, defineAsyncComponent } from 'vue'
 import {
   ArrowUpDown,
   Check,
   ChevronDown,
   ChevronLeft,
-  ChevronRight,
   Copy,
   Ellipsis,
   FileUp,
   FolderOpen,
   KeyRound,
   Library,
-  Minus,
-  Moon,
   PanelsTopLeft,
   Pencil,
   Pin,
@@ -24,7 +21,6 @@ import {
   Server,
   Settings,
   SquareTerminal,
-  Sun,
   Trash2,
   X,
   FolderPlus,
@@ -35,9 +31,11 @@ import {
   RotateCw,
 } from '@lucide/vue'
 import PhoneSheet from './PhoneSheet.vue'
-import { language, terminalSize, tr, uiSize } from './i18n'
+import { tr } from './i18n'
+import { behavior } from './settings'
 import { temporary } from './exchange'
-import { terminalThemes } from './terminalThemes'
+const Preferences = defineAsyncComponent(() => import('./Preferences.vue'))
+const settings = ref<{ back: () => boolean }>()
 import type { Host } from './workspace'
 import type { PhonePage, PhoneSession, PhoneTarget, PhoneCommand } from './phone'
 import type { TermAction } from './terminalTools'
@@ -57,19 +55,18 @@ const props = defineProps<{
 }>()
 const page = defineModel<PhonePage>('page', { required: true })
 const query = defineModel<string>('query', { required: true })
-const mode = defineModel<string>('mode', { required: true })
-const theme = defineModel<string>('theme', { required: true })
 const emit = defineEmits<{
   command: [event: PhoneTarget]
   choose: [id: string]
   close: [tab: PhoneSession]
   terminal: [action: TermAction]
   dismiss: []
+  retrySettings: []
   sheet: [value: boolean]
 }>()
 const working = computed(() => page.value === 'work' && !!props.current)
 const target = ref<Host>()
-const sheet = ref<'' | 'host' | 'work' | 'close' | 'sessions' | 'add' | 'themes' | 'disconnect'>('')
+const sheet = ref<'' | 'host' | 'work' | 'close' | 'sessions' | 'add' | 'disconnect'>('')
 const closeTab = ref<PhoneSession>()
 const search = ref<HTMLInputElement>()
 const base = ref<'hosts' | 'sessions'>('hosts')
@@ -103,11 +100,6 @@ const navigation = computed(
 const currentTitle = computed(() => props.current?.title || props.current?.h.name || '')
 const info = computed(() => props.current && address(props.current.h))
 const file = computed(() => props.active.startsWith('f'))
-const themeLabel = computed(() => terminalThemes.find((x) => x.id === theme.value)?.name || tr('跟随外观'))
-function setScheme(id: string) {
-  theme.value = id
-  sheet.value = ''
-}
 function confirmClose(t: PhoneSession) {
   sheet.value = ''
   emit('close', t)
@@ -134,16 +126,19 @@ function choose(id: string) {
   emit('choose', id)
 }
 function visit(id: PhonePage | 'queue') {
+  if (page.value === 'settings' && id === 'settings') settings.value?.back()
   if (id === 'queue') return run('queue')
   if (id === 'hosts' || id === 'sessions') base.value = id
   page.value = id
   sheet.value = ''
 }
 function submit() {
-  if (list.value.length) return run(props.share ? 'files' : 'connect', list.value[0][1][0])
+  if (list.value.length)
+    return run(props.share || behavior.openFiles ? 'files' : 'connect', list.value[0][1][0])
   if (props.quick) run('quick')
 }
 function back() {
+  if (page.value === 'settings' && settings.value?.back()) return true
   if (sheet.value) {
     sheet.value = ''
     return true
@@ -200,7 +195,7 @@ defineExpose({ back, focusSearch })
     <button class="p-ico" :aria-label="tr('会话操作')" @click="sheet = 'work'"><Ellipsis /></button>
   </header>
   <section v-else class="phone-home">
-    <header class="phone-mast">
+    <header v-if="page !== 'settings'" class="phone-mast">
       <span v-if="page === 'hosts'"><img :src="logo" alt="" />EaseShell</span>
       <h1 v-else>{{ page === 'sessions' ? tr('会话') : page === 'transfers' ? tr('传输') : tr('设置') }}</h1>
       <button
@@ -250,7 +245,11 @@ defineExpose({ back, focusSearch })
           {{ group }} <small>{{ items.length }}</small>
         </h2>
         <div v-for="h in items" :key="h.id" class="p-row" @contextmenu.prevent="more(h)">
-          <button class="p-main" :disabled="busy" @click="run(share ? 'files' : 'connect', h)">
+          <button
+            class="p-main"
+            :disabled="busy"
+            @click="run(share || behavior.openFiles ? 'files' : 'connect', h)"
+          >
             <span class="p-glyph"><Server /><i v-if="live(h)" class="p-dot" /></span>
             <span
               ><b
@@ -260,11 +259,11 @@ defineExpose({ back, focusSearch })
           </button>
           <button
             class="p-ico"
-            :aria-label="tr('打开 {0} 文件', h.name)"
+            :aria-label="tr(behavior.openFiles && !share ? '打开 {0} 终端' : '打开 {0} 文件', h.name)"
             :disabled="busy"
-            @click="run('files', h)"
+            @click="run(behavior.openFiles && !share ? 'connect' : 'files', h)"
           >
-            <FolderOpen />
+            <component :is="behavior.openFiles && !share ? SquareTerminal : FolderOpen" />
           </button>
           <button class="p-ico" :aria-label="tr('{0} 的操作', h.name)" @click="more(h)"><Ellipsis /></button>
         </div>
@@ -301,59 +300,7 @@ defineExpose({ back, focusSearch })
       </div>
     </section>
     <slot v-else-if="page === 'transfers'" name="transfers" />
-    <section v-else class="phone-scroll p-settings">
-      <div class="p-field">
-        <span>{{ tr('外观') }}</span>
-        <div class="p-toggle">
-          <button :aria-pressed="mode === 'dark'" @click="mode = 'dark'"><Moon />{{ tr('深色') }}</button>
-          <button :aria-pressed="mode === 'light'" @click="mode = 'light'"><Sun />{{ tr('浅色') }}</button>
-        </div>
-      </div>
-      <div class="p-field">
-        <span>{{ tr('语言') }}</span>
-        <div class="p-toggle">
-          <button :aria-pressed="language === 'zh-CN'" @click="language = 'zh-CN'">中文</button>
-          <button :aria-pressed="language === 'en'" @click="language = 'en'">English</button>
-        </div>
-      </div>
-      <div class="p-field">
-        <span>{{ tr('界面字号') }}</span>
-        <div>
-          <button class="p-ico" :aria-label="tr('减小界面字号')" :disabled="uiSize <= 14" @click="uiSize--">
-            <Minus /></button
-          ><strong>{{ uiSize }}</strong
-          ><button class="p-ico" :aria-label="tr('增大界面字号')" :disabled="uiSize >= 18" @click="uiSize++">
-            <Plus />
-          </button>
-        </div>
-      </div>
-      <div class="p-field">
-        <span>{{ tr('终端字号') }}</span>
-        <div>
-          <button
-            class="p-ico"
-            :aria-label="tr('减小终端字号')"
-            :disabled="terminalSize <= 12"
-            @click="terminalSize--"
-          >
-            <Minus /></button
-          ><strong>{{ terminalSize }}</strong
-          ><button
-            class="p-ico"
-            :aria-label="tr('增大终端字号')"
-            :disabled="terminalSize >= 28"
-            @click="terminalSize++"
-          >
-            <Plus />
-          </button>
-        </div>
-      </div>
-      <button class="p-field" @click="sheet = 'themes'">
-        <span>{{ tr('终端主题') }}</span><small>{{ themeLabel }} <ChevronRight /></small>
-      </button>
-      <button class="p-field" @click="run('import')">{{ tr('导入 SSH 配置') }}<FileUp /></button>
-      <button class="p-field" @click="run('library')">{{ tr('收藏和片段') }}<Library /></button>
-    </section>
+    <Preferences v-else mobile ref="settings" @retry="emit('retrySettings')" @command="run($event)" />
     <nav class="p-nav" :aria-label="tr('主导航')">
       <button
         v-for="item of navigation"
@@ -391,14 +338,6 @@ defineExpose({ back, focusSearch })
     <button @click="run('clone', target)"><Copy />{{ tr('复制主机') }}</button>
     <button @click="run('reset', target)"><KeyRound />{{ tr('重置信任') }}</button>
     <button class="p-danger" @click="run('delete', target)"><Trash2 />{{ tr('删除主机') }}</button>
-  </PhoneSheet>
-  <PhoneSheet v-else-if="sheet === 'themes'" :title="tr('终端主题')" @close="sheet = ''">
-    <button @click="setScheme('auto')">{{ tr('跟随外观') }}<Check v-if="theme === 'auto'" /></button>
-    <button v-for="c of terminalThemes" :key="c.id" @click="setScheme(c.id)">
-      <span class="theme-chip" :style="{ color: c.colors.foreground, backgroundColor: c.colors.background }"
-        >Aa</span
-      >{{ c.name }}<Check v-if="theme === c.id" />
-    </button>
   </PhoneSheet>
   <PhoneSheet v-else-if="sheet === 'sessions'" :title="tr('切换会话')" @close="sheet = ''">
     <button v-for="t of tabs" :key="t.id" @click="choose(t.id)">

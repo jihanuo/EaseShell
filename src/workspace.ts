@@ -27,6 +27,7 @@ export type Snapshot = {
   groups: string[]
   theme: string
   terminalTheme: string
+  behavior?: Partial<import('./settings').Behavior>
   reading: { language: 'zh-CN' | 'en'; uiSize: number; terminalSize: number }
   layout?: { ratio: number; folded: boolean; parallel: number }
   compact: boolean

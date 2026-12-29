@@ -438,7 +438,7 @@
 }
 @container (max-width: 660px) {
   .ks-grid {
-    grid-template-columns: minmax(0, 1fr) 5rem 8.6rem;
+    grid-template-columns: minmax(0, 1fr) var(--size-col, 5rem) var(--time-col, 8.6rem);
     gap: 6px;
   }
   .ks-grid > :nth-child(4) {
@@ -454,6 +454,14 @@
     display: none;
   }
 }
+@container (min-width:461px) and (max-width:540px) {
+  .ks-columnarea.rawBytes.utc .ks-grid {
+    grid-template-columns: minmax(0, 1fr) var(--size-col);
+  }
+  .ks-columnarea.rawBytes.utc .ks-grid > :nth-child(3) {
+    display: none;
+  }
+}
 @container (max-width: 460px) {
   .ks-tools .ks-btn span,
   .ks-grid > :nth-child(3),
@@ -461,7 +469,7 @@
     display: none;
   }
   .ks-grid {
-    grid-template-columns: minmax(0, 1fr) 5.2rem;
+    grid-template-columns: minmax(0, 1fr) min(48%, var(--size-col, 5.2rem));
   }
   .ks-tools .ks-divide {
     display: none;
