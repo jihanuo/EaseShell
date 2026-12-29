@@ -4,6 +4,12 @@ Add-Type -AssemblyName UIAutomationClient
 if(!$env:EASE_TMP){throw 'Run this test through tests/loopback.py'}
 $env:EASE_TEST_DATA=Join-Path $env:EASE_TMP 'profile'
 $binary=Join-Path $PWD 'artifacts\windows-x64\easeshell.exe'
+$exchange=$env:EASE_WINDOW_EXCHANGE -eq '1'
+if($exchange) {
+ if($env:GITHUB_ACTIONS -ne 'true' -or $env:EASE_DISPOSABLE_DESKTOP -ne '1' -or $Archive){throw 'Requires an isolated CI desktop'}
+ Add-Type -AssemblyName System.Windows.Forms
+ $binary=Join-Path $PWD 'target\debug\easeshell.exe'
+}
 if($Archive) {
  $extract=Join-Path $env:EASE_TMP 'release test'
  Expand-Archive -LiteralPath $Archive -DestinationPath $extract
@@ -48,6 +54,17 @@ function Find-Element($name,$kind) {
 }
 function Invoke-Button($name){$button=Find-Element $name 'Button'; $button.SetFocus(); Start-Sleep -Milliseconds 180; $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke();Start-Sleep -Milliseconds 750}
 function Set-InputField($name,$value){(Find-Element $name 'Edit').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($value);Start-Sleep -Milliseconds 500}
+function Invoke-FileMenu($name) {
+ (Find-Element '更多操作' 'Button').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+ (Find-Element $name 'MenuItem').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+ Start-Sleep -Milliseconds 400
+}
+function Assert-LocalTransfer($source,$folder) {
+ $dest=Join-Path $folder (Split-Path -Leaf $source)
+ for($i=0; $i -lt 60 -and !(Test-Path -LiteralPath $dest); $i++){Start-Sleep -Milliseconds 250}
+ if(!(Test-Path -LiteralPath $dest)){throw 'No transferred file'}
+ if((Get-FileHash -LiteralPath $dest).Hash -ne (Get-FileHash -LiteralPath $source).Hash){throw 'Content differs'}
+}
 try {
  $root=Wait-EaseTestWindow $app
  Add-Type @"
@@ -89,6 +106,35 @@ public static class EaseWindowState {
  Write-Output 'Trust confirmation without raw key passed'
  Set-InputField '密码' $env:EASE_PASSWORD
  Invoke-Button '信任并连接'
+ if($exchange) {
+   Start-Sleep -Seconds 2
+   $local=Join-Path $env:EASE_TMP '源 文件'
+   New-Item -ItemType Directory -Path $local | Out-Null
+   $paths=New-Object System.Collections.Specialized.StringCollection
+   $null=$paths.Add((Join-Path $local '日志 数据.txt'))
+   $null=$paths.Add((Join-Path $local 'empty'))
+   [IO.File]::WriteAllBytes($paths[0],[byte[]](0,1,27,65,255))
+   [IO.File]::WriteAllBytes($paths[1],[byte[]]@())
+   [System.Windows.Forms.Clipboard]::SetFileDropList($paths)
+   Invoke-Button '粘贴'
+   $dest=(Find-Element '选择远程目录' 'Edit').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+   if($dest -ne '/logs'){throw "Unexpected terminal destination $dest"}
+   Invoke-Button '取消'
+   if((Get-ChildItem -LiteralPath "$sample\logs").Count){throw 'Cancel uploaded a file'}
+   Invoke-Button '粘贴'
+   Invoke-Button '上传'
+   foreach($path in $paths){Assert-LocalTransfer $path "$sample\logs"}
+   Write-Output 'CF_HDROP to WebView2 terminal, OSC 7, cancel and verified SFTP upload passed'
+   Invoke-Button '打开文件'
+   Start-Sleep -Seconds 2
+   $paths.RemoveAt(1)
+   [System.Windows.Forms.Clipboard]::SetFileDropList($paths)
+   Invoke-FileMenu '粘贴'
+   Assert-LocalTransfer $paths[0] $sample
+   if(Test-Path -LiteralPath "$sample\empty"){throw 'Stale clipboard used'}
+   Write-Output 'File menu paste uploaded the new clipboard only, keeping local originals'
+   return
+ }
  New-Item -Path "$env:EASE_TMP\desktop-terminal" -ItemType File | Out-Null
  Invoke-Button '添加主机'
  Set-InputField '主机别名' 'build-02'
@@ -231,11 +277,6 @@ public static class EaseWindowState {
  throw 'Direct SFTP failed'
  }
  if(Get-Elements | Where-Object {$_.Current.Name -eq '关闭 web-dev 终端'}){throw 'Unexpected terminal'}
- function Invoke-FileMenu($name) {
-   (Find-Element '更多操作' 'Button').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-   (Find-Element $name 'MenuItem').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-   Start-Sleep -Milliseconds 400
- }
  Invoke-FileMenu '新建文件'
  Set-InputField '文件名' '测试文件.txt'
  Invoke-Button '创建'

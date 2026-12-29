@@ -46,6 +46,13 @@ try {
   assert.equal(await sent(), 'echo unfinished')
   assert.deepEqual(await page.evaluate(() => window.released), ['one'])
   const report = (uri) => page.evaluate((uri) => window.reporters[0](uri), uri)
+  await report('file:///ambiguous')
+  await page.waitForTimeout(80)
+  await press('Control+Shift+v')
+  await bar.waitFor()
+  assert.equal(await bar.locator('input').inputValue(), '')
+  await press('Escape')
+  await focus()
   await report('file://localhost/work')
   await page.waitForTimeout(80)
   await press('Control+Shift+v')
@@ -76,11 +83,19 @@ try {
   await click('取消')
   await focus()
   const before = await sent()
-  await clip({
+  const mixed = {
     image: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAFAAI/ScLttAAAAABJRU5ErkJggg==',
     files: [{ ...upload, name: 'image.png', token: 'img' }],
     text: 'also text',
-  })
+  }
+  await clip(mixed)
+  await press('Control+Shift+v')
+  await bar.getByLabel('图片名称').waitFor()
+  await clip({ text: 'new selection' })
+  await bar.getByRole('button', { name: '改为粘贴文字' }).click()
+  await focus()
+  assert.equal(await sent(), before)
+  await clip(mixed)
   await press('Control+Shift+v')
   await bar.getByLabel('图片名称').fill('renamed.png')
   await bar.getByRole('button', { name: '改为粘贴文字' }).click()
@@ -102,6 +117,17 @@ try {
   const row = page.locator('[data-file="配置文件.txt"]')
   await row.click()
   await clip({ files: [upload], text: 'never send' })
+  await page.evaluate(() => (window.deferBrowse = true))
+  await press('Control+v')
+  await page.waitForFunction(() => !!window.continueBrowse)
+  await press('Escape')
+  await page.evaluate(() => {
+    window.deferBrowse = false
+    window.continueBrowse()
+  })
+  await page.waitForTimeout(160)
+  assert.equal((await requests()).length, 2)
+  await row.click()
   await press('Control+v')
   await page.waitForFunction(() => window.historyOfRequests.length === 3)
   assert.equal((await requests())[2].dir, '/home/demo')

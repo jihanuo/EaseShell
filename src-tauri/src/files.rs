@@ -550,6 +550,9 @@ async fn run(state: &App, req: Request, progress: Progress) -> R<Receipt> {
     let folder = (!g.upload).then(|| g.path.clone());
     let result = async {
         let s = a.ssh.sftp().await.map_err(err)?;
+        if !req.dir.starts_with('/') || s.canonicalize(&req.dir).await.map_err(err)? != req.dir {
+            return Err("目录已变化，请重新选择".into());
+        }
         let clock = std::sync::Mutex::new(Instant::now());
         let job = Transfer {
             pause: Some(&control.pause),
@@ -785,6 +788,23 @@ mod tests {
                 println!("Native shell target and real SFTP download verified");
             }
         }
+        // An old, non-canonical parent must not be resolved to another target at execution.
+        let stale = Request {
+            id: "id".into(),
+            dir: "/.".into(),
+            name: "stale.png".into(),
+            token: picture(&state, b"sample".to_vec())?.token,
+            skip: false,
+        };
+        bind(&state, "id", std::slice::from_ref(&stale))?;
+        assert_eq!(
+            run(&state, stale, Channel::new(|_| Ok(())))
+                .await
+                .err()
+                .as_deref(),
+            Some("目录已变化，请重新选择")
+        );
+        assert!(!root.join("remote/stale.png").exists());
         // A clipboard image has no source path or persistent local copy.
         let img = picture(&state, b"sample image bytes".to_vec())?;
         let req = Request {

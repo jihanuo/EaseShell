@@ -54,7 +54,7 @@ const emit = defineEmits<{
   dismiss: []
   sheet: [value: boolean]
 }>()
-const mode = ref<'' | 'files' | 'folder' | 'new' | 'places' | 'more'>('')
+const mode = ref<'' | 'files' | 'new' | 'places' | 'more'>('')
 const search = ref(false)
 const input = ref<HTMLInputElement>(),
   list = ref<HTMLElement>()
@@ -62,7 +62,6 @@ const pathDraft = ref('')
 const selection = computed(() => props.rows.filter((e) => selected.value.includes(e.name)))
 const one = computed(() => (selection.value.length === 1 ? selection.value[0] : undefined))
 const usable = computed(() => selection.value.length > 0 && selection.value.every((e) => e.regular || e.dir))
-const plural = computed(() => selection.value.length > 1)
 const frozen = computed(() => props.busy || props.loading || !!props.error)
 function navigate(path: string) {
   mode.value = ''

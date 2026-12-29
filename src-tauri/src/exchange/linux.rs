@@ -151,3 +151,74 @@ pub(super) fn write(_: isize, data: Export, expected: Option<u64>) -> R<()> {
 pub(super) fn test_owner() -> isize {
     0
 }
+
+#[test]
+#[ignore = "disposable X11 desktop with an actual file manager"]
+fn manager_clipboard() {
+    use std::{
+        env, fs,
+        time::{Duration, Instant},
+    };
+    let Some(dir) = env::var_os("EASE_MANAGER_ROOT") else {
+        return;
+    };
+    assert_eq!(env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+    assert_eq!(env::var("EASE_DISPOSABLE_DESKTOP").as_deref(), Ok("1"));
+    gtk::init().unwrap();
+    let root = std::path::PathBuf::from(dir);
+    let source = root.join("EaseSample");
+    let mut expected = vec![
+        source.join("测试 样本.txt"),
+        source.join("empty"),
+        source.join("folder"),
+    ];
+    expected.sort();
+    fn wait(mut ready: impl FnMut() -> bool, step: &str) {
+        let deadline = Instant::now() + Duration::from_secs(25);
+        loop {
+            while gtk::events_pending() {
+                gtk::main_iteration_do(false);
+            }
+            if ready() {
+                return;
+            }
+            assert!(Instant::now() < deadline, "Timed out waiting for {step}");
+            std::thread::sleep(Duration::from_millis(40));
+        }
+    }
+    for cut in [false, true] {
+        wait(
+            || {
+                let Ok(f) = formats() else { return false };
+                if !f.files {
+                    return false;
+                }
+                let mut got = read(0, f).unwrap();
+                got.paths.sort();
+                got.cut == cut && got.paths == expected
+            },
+            if cut { "cut" } else { "copy" },
+        );
+        fs::write(root.join(if cut { "cut-ok" } else { "copy-ok" }), b"1").unwrap();
+        println!("Read real manager selection, cut={cut}, 3 items");
+    }
+    wait(|| root.join("ready").exists(), "destination directory");
+    write(0, Export::Files(expected.clone()), None).unwrap();
+    fs::write(root.join("paste"), b"1").unwrap();
+    let dest = root.join("EaseResult");
+    wait(
+        || {
+            dest.join("folder/nested").is_file()
+                && dest.join("测试 样本.txt").is_file()
+                && dest.join("empty").is_file()
+        },
+        "manager paste",
+    );
+    for name in ["测试 样本.txt", "empty", "folder/nested"] {
+        assert_eq!(
+            fs::read(source.join(name)).unwrap(),
+            fs::read(dest.join(name)).unwrap()
+        );
+    }
+    println!("Manager received local copies, originals preserved");
+}

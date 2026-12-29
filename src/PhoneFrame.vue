@@ -54,7 +54,6 @@ const props = defineProps<{
   quick: boolean
   share: boolean
   busy: boolean
-  blocked: boolean
 }>()
 const page = defineModel<PhonePage>('page', { required: true })
 const query = defineModel<string>('query', { required: true })

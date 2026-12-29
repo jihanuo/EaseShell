@@ -539,6 +539,10 @@
   padding: 7px 4px 3px 7px;
 }
 .ks-app.android .touch-strip {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
   overflow-x: auto;
   overscroll-behavior-x: contain;
   min-height: calc(48px + env(safe-area-inset-bottom));
@@ -548,6 +552,11 @@
   gap: 1px;
 }
 .ks-app.android .touch-strip button {
+  height: 44px;
+  font-size: var(--small);
+  border-radius: 5px;
+  touch-action: manipulation;
+  color: var(--ink);
   flex: none;
   width: calc((100% - 8px) / 9);
   min-width: 44px;
@@ -568,6 +577,10 @@
 }
 .ks-app.android .touch-strip button:first-child {
   color: var(--accent);
+}
+.ks-app.android .touch-strip button:is(:active, [aria-pressed='true']) {
+  color: var(--accent);
+  background: var(--select);
 }
 .ks-app.android .ks-status {
   font-size: var(--small);

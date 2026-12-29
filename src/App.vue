@@ -175,6 +175,8 @@ type Tab = {
   rightTerm?: boolean
   pair?: string
   cwd?: string
+  transferDir?: string
+  directoryRevision?: number
   follow?: boolean
   dual?: boolean
   side?: number
@@ -356,8 +358,12 @@ async function copyFolderCommand() {
 let syncEpoch = 0
 function receiveDirectory(tab: Tab, uri: string) {
   const path = terminalDirectory(uri, tab.h.address)
-  if (tab.cwd === path || tab.ended) return
+  // Hostless OSC 7 can help with browsing, but must never prefill a transfer.
+  const transferDir = /^file:\/\/[^/]+\//i.test(uri) ? path : ''
+  if ((tab.cwd === path && tab.transferDir === transferDir) || tab.ended) return
+  tab.directoryRevision = (tab.directoryRevision ?? 0) + 1
   tab.cwd = path
+  tab.transferDir = transferDir
   if (tab === splitTerm.value) syncEpoch++
 }
 async function syncFolder(view: View, path: string, term?: Tab) {
@@ -420,7 +426,7 @@ async function checkConnection(h: Host) {
   return alive
 }
 function terminalEnded(t: Tab, message: string) {
-  t.cwd = undefined
+  t.cwd = t.transferDir = undefined
   t.running = t.alert = t.integrated = false
   if (dock.value?.tab === t.id) cancelDock()
   t.ended = message
@@ -1125,7 +1131,7 @@ function stage(h: View, term?: Tab) {
     request = h.request,
     path = h.path,
     epoch = focusEpoch,
-    cwd = term?.cwd
+    revision = term?.directoryRevision
   const id = term?.id
   return () =>
     epoch === focusEpoch &&
@@ -1136,7 +1142,7 @@ function stage(h: View, term?: Tab) {
         visibleTerm(term) &&
         term.ready &&
         !term.ended &&
-        term.cwd === cwd &&
+        term.directoryRevision === revision &&
         tabs.value.includes(term)
       : host.value === h && h.request === request && h.path === path && !h.loading && !h.error)
 }
@@ -1184,11 +1190,24 @@ function cancelDock() {
   validPlan = undefined
   restoreFocus(d.tab)
 }
-function pasteInstead() {
+async function pasteInstead() {
   const d = dock.value
-  if (!d?.text || !validPlan?.()) return cancelDock()
+  const guard = validPlan
+  if (!d?.text || !guard?.()) return cancelDock()
+  if (busy.value) return
+  busy.value = true
+  try {
+    await unchanged(d.stamp)
+  } catch (e) {
+    if (d === dock.value) cancelDock()
+    return tell(e)
+  } finally {
+    busy.value = false
+  }
+  if (d !== dock.value) return
   cancelDock()
   nextTick(() => {
+    if (!guard() || !idleForTransfer()) return
     if (d.terminal) terminals.get(d.tab)?.paste(d.text!)
     else showPastedPath(d.text!)
   })
@@ -1249,8 +1268,9 @@ async function receiveObjects(
 async function pasteObjects(h: View, term?: Tab, to?: string) {
   if (readingPaste || busy.value || !idleForTransfer() || offline.has(h.id)) return
   if (!caps.value.pasteLocalFiles) return tell('请使用文件选择器上传')
-  const valid = stage(h, term),
-    key = ++intakeKey
+  const context = stage(h, term),
+    key = ++intakeKey,
+    valid = () => key === intakeKey && context()
   if (!valid()) return
   readingPaste = true
   let hold: Choice[] = []
@@ -1258,8 +1278,7 @@ async function pasteObjects(h: View, term?: Tab, to?: string) {
     const data = await invoke<ClipboardObjects>('inspect_paste', { id: h.id })
     hold = data.files
     await unchanged(data.stamp)
-    if (!valid() || key !== intakeKey || !idleForTransfer() || busy.value)
-      throw new Error('目标已切换，请重新选择')
+    if (!valid() || !idleForTransfer() || busy.value) throw new Error('目标已切换，请重新选择')
     if (data.remote) {
       if (term) return tell('请在原连接的文件栏粘贴')
       if (hasJob(h)) return tell('请先完成传输')
@@ -1281,7 +1300,15 @@ async function pasteObjects(h: View, term?: Tab, to?: string) {
       show('change')
     } else if (data.files?.length) {
       hold = []
-      await receiveObjects(h, term ? term.cwd || '' : to || h.path, 'paste', data.files, valid, term, data)
+      await receiveObjects(
+        h,
+        term ? term.transferDir || '' : to || h.path,
+        'paste',
+        data.files,
+        valid,
+        term,
+        data,
+      )
     } else if (data.text) {
       if (term) terminals.get(term.id)?.paste(data.text)
       else showPastedPath(data.text)
@@ -1338,7 +1365,7 @@ async function termRequest(tab: Tab, type: TermAction, value = '') {
     busy.value = true
     try {
       const choices = await invoke<Choice[]>('choose', { kind: 'upload', count: 0 })
-      if (choices.length) await receiveObjects(tab.h, tab.cwd || '', 'upload', choices, valid, tab)
+      if (choices.length) await receiveObjects(tab.h, tab.transferDir || '', 'upload', choices, valid, tab)
     } catch (e) {
       tell(e)
     } finally {
@@ -1936,7 +1963,7 @@ function restartTab(tab: Tab) {
       f.pair = undefined
       f.follow = false
     }
-  tab.cwd = undefined
+  tab.cwd = tab.transferDir = undefined
   tab.running = tab.alert = tab.integrated = false
   tab.id = 't' + crypto.randomUUID()
   tab.ended = ''
@@ -2795,6 +2822,14 @@ async function highlight(view: View, name: string) {
       ?.scrollIntoView({ block: 'center' })
 }
 function leavePath(e: Event) {
+  if (
+    readingPaste &&
+    !modal.value &&
+    !dock.value &&
+    e.target instanceof Element &&
+    e.target.closest('input,select,[contenteditable=true],textarea:not(.xterm-helper-textarea)')
+  )
+    ++intakeKey
   if (editingPath.value && e.target instanceof Element && !e.target.closest('.ks-path-input'))
     editingPath.value = false
 }
@@ -3075,7 +3110,7 @@ watch(active, () => {
   })
 })
 const dragCount = ref(0)
-let incoming: { tab: string; dirs: Map<string, string | undefined>; snapshots: Map<View, number> } | undefined
+let incoming: { tab: string; dirs: Map<string, number>; snapshots: Map<View, number> } | undefined
 watch(
   [splitTerm, () => splitTerm.value?.cwd, () => fileTab.value?.follow, () => host.value.loading, modal, busy],
   (_, __, cleanup) => {
@@ -3162,7 +3197,7 @@ onMounted(async () => {
       await listen<number>('ease-enter', ({ payload }) => {
         incoming = {
           tab: active.value,
-          dirs: new Map(tabs.value.filter(visibleTerm).map((t) => [t.id, t.cwd])),
+          dirs: new Map(tabs.value.filter(visibleTerm).map((t) => [t.id, t.directoryRevision ?? 0])),
           snapshots: new Map(panels.value.map(({ view }) => [view, view.request])),
         }
         dragCount.value = payload
@@ -3201,14 +3236,14 @@ onMounted(async () => {
               t.ended ||
               !t.ready ||
               offline.has(t.h.id) ||
-              (start && start.dirs.get(t.id) !== t.cwd)
+              (start && start.dirs.get(t.id) !== (t.directoryRevision ?? 0))
             )
               return discard()
             if (!data) dropTerminal.value = t.id
             else if (data.Err) tell(data.Err)
             else if (data.Ok) {
               focusPane(t)
-              void receiveObjects(t.h, t.cwd || '', 'drop', data.Ok, stage(t.h, t), t)
+              void receiveObjects(t.h, t.transferDir || '', 'drop', data.Ok, stage(t.h, t), t)
             }
             return
           }
@@ -3274,7 +3309,6 @@ onBeforeUnmount(() => {
       :quick="!!quickHost"
       :share="sharePending"
       :busy="busy"
-      :blocked="!!modal"
       @command="phoneCommand"
       @choose="chooseSession"
       @close="closeSession"
@@ -3681,7 +3715,7 @@ onBeforeUnmount(() => {
         @pointerdown.capture="focusPane(t)"
       >
         <div v-if="dropTerminal === t.id" class="ks-drop">
-          {{ tr('上传到') }} {{ t.h.user }}@{{ t.h.name }} · {{ t.cwd || tr('选择远程目录') }}
+          {{ tr('上传到') }} {{ t.h.user }}@{{ t.h.name }} · {{ t.transferDir || tr('选择远程目录') }}
         </div>
         <TerminalPane
           :ref="(el) => terminalRef(t, el)"
@@ -3829,17 +3863,6 @@ onBeforeUnmount(() => {
         @click.capture="choosePane(i)"
         @contextmenu.capture="choosePane(i)"
       >
-        <div v-if="sharePending && i === side" class="share-offer">
-          <span>{{ tr('有文件待接收') }}</span>
-          <button
-            class="ks-btn main"
-            :disabled="busy || host.loading || !!host.error"
-            @click="choose('shared')"
-          >
-            {{ tr('上传到此目录…') }}
-          </button>
-          <button class="ico" :aria-label="tr('忽略')" @click="documents(true)"><X /></button>
-        </div>
         <div class="ks-actions">
           <div class="ks-navtools">
             <button
@@ -4281,7 +4304,7 @@ onBeforeUnmount(() => {
     <RemotePicker
       v-if="termDownload"
       :host="termDownload.tab.h"
-      :cwd="termDownload.deep ? termDownload.view?.path : termDownload.tab.cwd"
+      :cwd="termDownload.deep ? termDownload.view?.path : termDownload.tab.transferDir"
       :options="optionsFor(termDownload.tab.h)"
       :path="termDownload.path"
       :deep="termDownload.deep"

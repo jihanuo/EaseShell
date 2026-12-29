@@ -241,6 +241,7 @@
           return
         case 'browse':
           window.paths.push(a.path)
+          if (window.deferBrowse) await new Promise((resolve) => (window.continueBrowse = resolve))
           if (a.path === '/denied') throw 'Permission denied'
           if (a.path === '/slow') await new Promise((resolve) => (window.finishSlow = resolve))
           const dir = a.path === '.' ? window.fixtureDir || '/home/demo' : a.path
