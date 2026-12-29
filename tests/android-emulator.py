@@ -26,6 +26,16 @@ def nodes():
     adb('shell', 'uiautomator', 'dump', '/sdcard/ease.xml')
     return list(ElementTree.fromstring(adb('exec-out', 'cat', '/sdcard/ease.xml')).iter('node'))
 
+def describe():
+    # All labels are from this clean AVD and disposable, generated documents.
+    print('Focused Android surface:', next((x for x in adb('shell', 'dumpsys', 'window').splitlines()
+                                          if 'mCurrentFocus' in x), 'unknown'))
+    controls = nodes()
+    print('Visible packages:', {n.get('package') for n in controls})
+    print('Visible controls:', [(n.get('text') or n.get('content-desc'), n.get('bounds')) for n in controls
+          if n.get('password') != 'true' and (n.get('text') or n.get('content-desc'))
+          and (n.get('class') or '').endswith(('Button','TextView'))][:22])
+
 def labels(system=False):
     return {n.get('text') or n.get('content-desc'): n.get('bounds') for n in nodes()
             if ((system and 'documentsui' in n.get('package', '')) or (not system and n.get('package') == app))
@@ -48,6 +58,8 @@ def choose_document(name):
         tap('Show roots', 'Show navigation drawer', system=True)
         tap('Downloads', system=True, exact=True)
     tap(name, system=True)
+    time.sleep(1)
+    describe()
 
 def back():
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
@@ -118,6 +130,11 @@ adb('wait-for-device', timeout=150)
 wait_for(lambda: adb('shell', 'getprop', 'sys.boot_completed') == '1', timeout=150)
 assert adb('shell', 'getprop', 'ro.kernel.qemu') == '1'
 adb('shell', 'wm', 'dismiss-keyguard')
+adb('shell', 'svc', 'power', 'stayon', 'true')
+adb('shell', 'settings', 'put', 'system', 'screen_off_timeout', '3600000')
+for setting in ('window_animation_scale','transition_animation_scale','animator_duration_scale'):
+    adb('shell', 'settings', 'put', 'global', setting, '0')
+adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0')
 apk = next(Path('src-tauri/gen/android/app/build/outputs/apk').rglob('*-debug.apk'))
 adb('install', '-t', str(apk), timeout=120)
 print('Installed ARM-independent x86_64 debug APK in API 35 AVD', flush=True)
@@ -136,6 +153,7 @@ try:
     verify_sftp()
 except Exception:
     # This emulator has no accounts, files, profiles, or user data.
+    describe()
     print('Available actions:', list(labels())[:32], list(labels(True))[:20])
     crash = adb('logcat', '-b', 'crash', '-d')
     print(crash[-1800:])
