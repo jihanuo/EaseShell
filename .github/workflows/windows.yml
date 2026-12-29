@@ -103,6 +103,8 @@ jobs:
       - run: node tests/productivity.mjs
       - run: node tests/phone.mjs
       - run: node tests/settings.mjs
+      - name: Check the bilingual website, video controls and release links
+        run: node tests/site.mjs
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings
       - run: cargo test --locked --workspace --features custom-protocol

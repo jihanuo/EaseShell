@@ -14,13 +14,14 @@ try {
   for (const locale of ['zh', 'en']) {
     const page = await browser.newPage({
       viewport: { width: 1320, height: 760 },
+      deviceScaleFactor: 1.25,
       timezoneId: 'Asia/Shanghai',
     })
     page.setDefaultTimeout(12000)
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     const str = (zh, en) => (locale === 'zh' ? zh : en)
-    await page.addInitScript((locale) => {
+    const setup = ({ locale, mobile }) => {
       const zh = locale === 'zh'
       window.fixtureTheme = 'dark'
       window.fixtureLanguage = zh ? 'zh-CN' : 'en'
@@ -119,8 +120,28 @@ try {
           '',
         ].join('\n'),
       }
-      window.stored = true
-    }, locale)
+      window.stored = !mobile
+      window.caps = { pasteRemoteIntoOs: true }
+      if (mobile) {
+        Object.defineProperty(navigator, 'platform', { value: 'Linux armv8l' })
+        window.caps = {
+          platform: 'android',
+          pasteLocalFiles: false,
+          dropLocalFiles: false,
+          copyDownloadedFiles: false,
+          copyRemoteWithinSession: false,
+          dragRemoteToOs: false,
+          pasteRemoteIntoOs: false,
+        }
+        window.fixtureTree['/srv/atlas'] = window.fixtureTree['/srv/atlas'].filter(
+          (x) =>
+            !['scripts', 'src', 'CHANGELOG.md', 'nginx.conf', 'site.webmanifest', 'tsconfig.json'].includes(
+              x.name,
+            ),
+        )
+      }
+    }
+    await page.addInitScript(setup, { locale })
     const click = (zh, en) =>
       page
         .getByRole('button', { name: str(zh, en), exact: true })
@@ -184,6 +205,17 @@ try {
     }, lines.join('\r\n'))
     await click('跟随终端目录', 'Follow terminal directory')
     await shot('workspace')
+    await page.evaluate(() => {
+      window.changeClip({
+        files: [{ token: 'sample', name: 'atlas-v2.5.1.zip', size: 34589616, dir: false }],
+      })
+    })
+    await page.locator('.ks-pty:visible .xterm-screen').click()
+    await page.keyboard.press('Control+Shift+v')
+    await page.locator('.upload-dock').waitFor()
+    await page.waitForFunction(() => document.querySelector('.upload-dock input')?.value === '/srv/atlas')
+    await shot('paste')
+    await page.keyboard.press('Escape')
     await click('退出分屏', 'Exit split view')
     await click('打开文件', 'Open files')
     await click('双栏文件管理', 'Dual file panes')
@@ -208,8 +240,100 @@ try {
     await click('选择私钥文件', 'Choose private key')
     await dialog.getByText('dev_ed25519').waitFor()
     await shot('connect')
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    await page.keyboard.press('Control+,')
+    await page
+      .locator('.pref-nav')
+      .getByRole('button', { name: str('终端', 'Terminal'), exact: true })
+      .click()
+    await page.locator('[data-pref=terminalTheme] select').selectOption('tokyo-night')
+    await page.locator('[data-pref=cursor] select').selectOption('bar')
+    await page.locator('.pref-caret.bar').waitFor()
+    await shot('settings')
     assert.deepEqual(errors, [])
     await page.close()
+    const phone = await browser.newPage({
+      viewport: { width: 390, height: 804 },
+      deviceScaleFactor: 2,
+      hasTouch: true,
+      isMobile: true,
+      timezoneId: 'Asia/Shanghai',
+    })
+    phone.on('pageerror', (e) => errors.push(e.message))
+    phone.setDefaultTimeout(11000)
+    await phone.addInitScript(setup, { locale, mobile: true })
+    const capture = async (name) => {
+      await phone.evaluate(() => document.fonts.ready)
+      await phone.waitForTimeout(350)
+      await phone.screenshot({
+        path: 'site/images/phone-' + name + '-' + locale + '.png',
+        animations: 'disabled',
+        caret: 'hide',
+      })
+    }
+    const tap = (zh, en) =>
+      phone
+        .getByRole('button', { name: str(zh, en), exact: true })
+        .first()
+        .tap()
+    await phone.goto(server.resolvedUrls.local[0] + 'tests/files.html')
+    await phone.locator('.phone-home').waitFor()
+    await capture('hosts')
+    await tap('设置', 'Settings')
+    await phone
+      .locator('.pref-phone-list')
+      .getByRole('button', { name: str('终端', 'Terminal'), exact: true })
+      .tap()
+    await phone.locator('[data-pref=touchKeys] select').selectOption('symbols')
+    await capture('settings')
+    await tap('主机', 'Hosts')
+    await tap('打开 web-01 文件', 'Open files for web-01')
+    await tap('连接', 'Connect')
+    await phone.locator('.phone-files [data-file="compose.yaml"]').waitFor()
+    await capture('files')
+    await phone.locator('.phone-files [data-file="compose.yaml"] .p-main').tap()
+    await phone.locator('.phone-choices').waitFor()
+    await capture('sheet')
+    await phone.evaluate(() => window.dispatchEvent(new Event('ease-back', { cancelable: true })))
+    await tap('终端', 'Terminal')
+    await phone.locator('.touch-strip').waitFor()
+    await phone.waitForFunction(() => window.terminalStarts === 1)
+    const line = mint('web-01') + ' ' + blue('atlas') + ' ' + mint('❯') + ' '
+    const phoneText = [
+      line + 'git status -sb',
+      '## ' + mint('main') + '...' + pink('origin/main'),
+      '',
+      line + 'ls',
+      blue('assets/    config/    logs/'),
+      blue('public/    releases/'),
+      'README.md   Dockerfile   compose.yaml',
+      'package.json  server.js',
+      '',
+      line + 'docker compose ps',
+      gray('NAME           SERVICE   STATUS'),
+      'atlas-web-1    web       ' + mint('Up 2 hours'),
+      'atlas-job-1    worker    ' + mint('Up 2 hours'),
+      '',
+      line + 'tail -4 logs/web.log',
+      gray('17:35:57') + '  ' + mint('200') + '   GET /health',
+      gray('17:35:59') + '  ' + mint('200') + '   GET /api/status',
+      gray('17:36:02') + '  ' + blue('304') + '   GET /assets/app.js',
+      gray('17:36:04') + '  ' + mint('200') + '   GET /health',
+      '',
+      line + 'ls releases/',
+      blue('archive/   current/   previous/'),
+      'atlas-v2.5.0.zip',
+      'checksums.txt   deploy.log',
+      'notes.md        release.json',
+      mint('rollback.sh'),
+      '',
+      line,
+    ]
+    await phone.evaluate((text) => window.outputs[0](text), phoneText.join('\r\n'))
+    await capture('terminal')
+    await phone.close()
+    assert.deepEqual(errors, [])
     console.log('Application screenshots saved for', locale)
   }
 } finally {

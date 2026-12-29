@@ -2,413 +2,514 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#090b12" />
+    <meta name="theme-color" content="#090b14" />
     <title>EaseShell · 轻量、快速、方便的 SSH 终端与 SFTP 文件管理器</title>
     <meta
       name="description"
-      content="在同一个窗口运行命令、拖放传输、双击编辑远程文件。EaseShell 是开源的 SSH 终端和可视化 SFTP 文件管理器。下载 Windows x64 开发预览版。"
+      content="一个窗口，左边敲命令，右边管文件。把文件粘贴到 SSH 终端，双击编辑远程配置，拖回桌面。免费下载 EaseShell Windows x64 开源预览版。"
     />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="EaseShell — 轻量、快速、方便的 SSH 与 SFTP 客户端" />
+    <meta property="og:title" content="EaseShell · 让 SSH 像本地一样顺手" />
     <meta
       property="og:description"
-      content="A lightweight SSH terminal and visual SFTP file manager. Drag in, drag out and edit in place."
+      content="A lightweight, open-source SSH terminal with visual SFTP. Paste files in, edit in place and drag the results back."
     />
     <meta property="og:url" content="https://jihanuo.github.io/EaseShell/" />
     <meta property="og:image" content="https://jihanuo.github.io/EaseShell/images/workspace-zh.png" />
-    <meta property="og:image:width" content="1320" />
-    <meta property="og:image:height" content="760" />
+    <meta property="og:image:width" content="1650" />
+    <meta property="og:image:height" content="950" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="canonical" href="https://jihanuo.github.io/EaseShell/" />
     <link rel="icon" type="image/svg+xml" href="mark.svg" />
-    <link rel="stylesheet" href="style.css" />
-    <script src="site.js" defer></script>
+    <link rel="stylesheet" href="style.css?v=020" />
+    <script defer src="site.js?v=020"></script>
   </head>
   <body id="top">
-    <a class="skip" href="#main"><span data-en="Skip to content">跳到正文</span></a>
-    <header>
-      <div class="wrap nav">
-        <a class="brand" href="#top"><img src="mark.svg" width="31" height="31" alt="" />EaseShell</a>
-        <nav>
-          <a href="#workspace"><span data-en="Workspace">工作区</span></a
-          ><a href="#demo"><span data-en="Demo">操作演示</span></a
-          ><a href="#start"><span data-en="Get started">快速开始</span></a>
-        </nav>
-        <div class="utilities">
-          <button id="language" type="button" aria-label="Switch to English">
-            <svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <ellipse cx="12" cy="12" rx="4.2" ry="9" />
-              <path d="M3 12h18" /></svg
-            ><span>EN</span>
-          </button>
-          <a class="repo" aria-label="GitHub" href="https://github.com/jihanuo/EaseShell"
-            ><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                fill="currentColor"
-                stroke="none"
-                d="M12 .7a11.7 11.7 0 0 0-3.7 22.8c.59.11.8-.25.8-.56v-2.18c-3.26.71-3.95-1.39-3.95-1.39-.53-1.35-1.3-1.71-1.3-1.71-1.06-.73.08-.71.08-.71 1.18.08 1.8 1.21 1.8 1.21 1.04 1.79 2.74 1.27 3.4.97.11-.76.42-1.27.75-1.56-2.6-.3-5.33-1.3-5.33-5.8 0-1.28.45-2.33 1.21-3.15-.13-.3-.53-1.49.11-3.11 0 0 .99-.31 3.22 1.2a11.38 11.38 0 0 1 5.86 0c2.24-1.51 3.23-1.2 3.23-1.2.64 1.62.24 2.81.12 3.11.75.82 1.2 1.87 1.2 3.15 0 4.51-2.74 5.49-5.35 5.78.42.36.8 1.08.8 2.17v3.22c0 .31.22.68.81.56A11.7 11.7 0 0 0 12 .7Z"
-              /></svg
-            >GitHub<svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 19 19 5M6 5h13v13" /></svg
-          ></a>
+    <svg aria-hidden="true" class="defs" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></symbol>
+      <symbol id="up" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11" /></symbol>
+      <symbol id="windows" viewBox="0 0 24 24">
+        <path fill="currentColor" stroke="none" d="M2 2h9v9H2zm11 0h9v9h-9zM2 13h9v9H2zm11 0h9v9h-9z" />
+      </symbol>
+      <symbol id="play" viewBox="0 0 24 24">
+        <path fill="currentColor" stroke="none" d="M7 4.9q0-2.1 2-1l12 7.1q1.6 1 0 2L9 20.1q-2 1.1-2-1Z" />
+      </symbol>
+      <symbol id="split" viewBox="0 0 24 24">
+        <rect x="2.5" y="4" width="19" height="16" rx="2.4" />
+        <path d="M14 4v16M6 9l2.5 3L6 15m3.5 0h1.5" />
+      </symbol>
+      <symbol id="pause" viewBox="0 0 24 24">
+        <path fill="currentColor" stroke="none" d="M5 4h5v16H5zM14 4h5v16h-5z" />
+      </symbol>
+      <symbol id="adjust" viewBox="0 0 24 24">
+        <path d="M3 7h3m6 0h9M3 17h9m6 0h3" />
+        <circle cx="9" cy="7" r="3" />
+        <circle cx="15" cy="17" r="3" />
+      </symbol>
+      <symbol id="shrink" viewBox="0 0 24 24"><path d="M3 9h6V3m6 0v6h6M9 21v-6H3m18 0h-6v6" /></symbol>
+      <symbol id="folder" viewBox="0 0 24 24">
+        <path d="M2.5 6a2 2 0 0 1 2-2H10l2.5 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2Zm0 4h19" />
+      </symbol>
+      <symbol id="edit" viewBox="0 0 24 24">
+        <path d="M14.5 5.5 18 9M4 16 16.7 3.3a2.4 2.4 0 0 1 3.4 3.4L7.4 19.4l-4.4 1Z M12 20h9" />
+      </symbol>
+      <symbol id="upload" viewBox="0 0 24 24">
+        <path d="M12 15V3M7 8l5-5 5 5M3 14v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4" />
+      </symbol>
+      <symbol id="key" viewBox="0 0 24 24">
+        <circle cx="8" cy="15" r="5.5" />
+        <path d="m12 11 8-8m-4 4 3 3m0-6 3 3" />
+      </symbol>
+      <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" /></symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19" /></symbol>
+      <symbol id="globe" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9.5" />
+        <ellipse cx="12" cy="12" rx="4" ry="9.5" />
+        <path d="M2.5 12h19" />
+      </symbol>
+      <symbol id="down" viewBox="0 0 24 24">
+        <path d="M12 15V3M7 10l5 5 5-5M3 15v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3" />
+      </symbol>
+    </svg>
+    <a class="skip" href="#main" data-en="Skip to content">跳到正文</a>
+    <header class="bar">
+      <nav class="wrap" aria-label="主导航" data-label="Main navigation">
+        <a class="brand" href="#top"><img src="mark.svg" width="32" height="32" alt="" />EaseShell</a>
+        <div id="links">
+          <a href="#workspace" data-en="Product">产品功能</a>
+          <a href="#demo" data-en="Demo">操作演示</a>
+          <a href="#mobile" data-en="Mobile">手机体验</a>
+          <a href="#faq" data-en="FAQ">常见问题</a>
         </div>
-      </div>
+        <div class="tools">
+          <button id="language" aria-label="Switch to English">
+            <svg aria-hidden="true"><use href="#globe" /></svg><span>EN</span>
+          </button>
+          <a class="repo" href="https://github.com/jihanuo/EaseShell"
+            >GitHub<svg aria-hidden="true"><use href="#up" /></svg
+          ></a>
+          <a class="nav-cta" href="#start" data-en="Download">下载</a>
+          <button
+            id="menu"
+            aria-controls="links"
+            aria-expanded="false"
+            aria-label="导航菜单"
+            data-label="Navigation menu"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18M3 16h18" /></svg>
+          </button>
+        </div>
+      </nav>
     </header>
     <main id="main">
-      <div class="sky" aria-hidden="true">
-        <svg viewBox="0 0 1600 730" preserveAspectRatio="none" fill="none">
-          <defs>
-            <linearGradient id="wind">
-              <stop stop-color="#8c82ff" stop-opacity=".6" />
-              <stop offset=".32" stop-color="#547bfb" stop-opacity=".15" />
-              <stop offset=".67" stop-color="#61a0fc" stop-opacity=".12" />
-              <stop offset="1" stop-color="#61c5ec" stop-opacity=".53" />
-            </linearGradient>
-          </defs>
-          <g stroke="url(#wind)" stroke-width=".85">
-            <path d="M-70 265 C 145 261 202 540 516 545 S 1000 464 1210 445 S 1430 160 1720 216" />
-            <path d="M-70 273 C 145 267.5 202 534 516 550 S 1000 460.4 1210 441.5 S 1430 165 1720 223" />
-            <path d="M-70 281 C 145 274 202 528 516 555 S 1000 456.8 1210 438 S 1430 170 1720 230" />
-            <path d="M-70 289 C 145 280.5 202 522 516 560 S 1000 453.2 1210 434.5 S 1430 175 1720 237" />
-            <path d="M-70 297 C 145 287 202 516 516 565 S 1000 449.6 1210 431 S 1430 180 1720 244" />
-            <path d="M-70 305 C 145 293.5 202 510 516 570 S 1000 446 1210 427.5 S 1430 185 1720 251" />
-            <path d="M-70 313 C 145 300 202 504 516 575 S 1000 442.4 1210 424 S 1430 190 1720 258" />
-            <path d="M-70 321 C 145 306.5 202 498 516 580 S 1000 438.8 1210 420.5 S 1430 195 1720 265" />
-            <path d="M-70 329 C 145 313 202 492 516 585 S 1000 435.2 1210 417 S 1430 200 1720 272" />
-            <path d="M-70 337 C 145 319.5 202 486 516 590 S 1000 431.6 1210 413.5 S 1430 205 1720 279" />
-            <path d="M-70 345 C 145 326 202 480 516 595 S 1000 428 1210 410 S 1430 210 1720 286" />
-            <path d="M-70 353 C 145 332.5 202 474 516 600 S 1000 424.4 1210 406.5 S 1430 215 1720 293" />
-            <path d="M-70 361 C 145 339 202 468 516 605 S 1000 420.8 1210 403 S 1430 220 1720 300" />
-            <path d="M-70 369 C 145 345.5 202 462 516 610 S 1000 417.2 1210 399.5 S 1430 225 1720 307" />
-            <path d="M-70 377 C 145 352 202 456 516 615 S 1000 413.6 1210 396 S 1430 230 1720 314" />
-            <path d="M-70 385 C 145 358.5 202 450 516 620 S 1000 410 1210 392.5 S 1430 235 1720 321" />
-            <path d="M-70 393 C 145 365 202 444 516 625 S 1000 406.4 1210 389 S 1430 240 1720 328" />
-            <path d="M-70 401 C 145 371.5 202 438 516 630 S 1000 402.8 1210 385.5 S 1430 245 1720 335" />
-            <path d="M-70 409 C 145 378 202 432 516 635 S 1000 399.2 1210 382 S 1430 250 1720 342" />
-            <path d="M-70 417 C 145 384.5 202 426 516 640 S 1000 395.6 1210 378.5 S 1430 255 1720 349" />
-            <path d="M-70 425 C 145 391 202 420 516 645 S 1000 392 1210 375 S 1430 260 1720 356" />
-            <path d="M-70 433 C 145 397.5 202 414 516 650 S 1000 388.4 1210 371.5 S 1430 265 1720 363" />
-            <path d="M-70 441 C 145 404 202 408 516 655 S 1000 384.8 1210 368 S 1430 270 1720 370" />
-            <path d="M-70 449 C 145 410.5 202 402 516 660 S 1000 381.2 1210 364.5 S 1430 275 1720 377" />
-          </g>
-        </svg>
-      </div>
-      <section class="hero wrap">
-        <a class="version" href="https://github.com/jihanuo/EaseShell/releases/tag/v0.1.0-alpha.2"
-          ><i></i>v0.1.0-alpha.2 <b>·</b> <span data-en="Developer preview">开发预览版</span
-          ><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M5 12h14m-5-5 5 5-5 5" /></svg
-        ></a>
-        <h1>
-          <span data-en="Your shell and files,">终端和文件，</span><wbr /><em data-en="in one window."
-            >一窗就够。</em
-          >
-        </h1>
-        <p class="intro">
-          <span data-en="Lightweight SSH. Fast, visual SFTP.">轻量、快速、方便的 SSH 与 SFTP 客户端。</span
-          ><wbr /><span data-en=" Drag to transfer. Double-click to edit."
-            >拖入上传，拖出下载，双击编辑。</span
-          >
-        </p>
-        <div class="buttons">
-          <a
-            class="btn solid download"
-            href="https://github.com/jihanuo/EaseShell/releases/download/v0.1.0-alpha.2/EaseShell-v0.1.0-alpha.2-windows-x64.zip"
-            ><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                fill="currentColor"
-                stroke="none"
-                d="M2 2h9v9H2zM13 2h9v9h-9zM2 13h9v9H2zM13 13h9v9h-9z"
-              /></svg
-            ><span data-en="Download for Windows">下载 Windows 版</span
-            ><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 2v13m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" /></svg
+      <section class="hero">
+        <div class="sky" aria-hidden="true">
+          <svg viewBox="0 0 1600 800" preserveAspectRatio="none" id="rays"></svg>
+        </div>
+        <div class="hero-text wrap">
+          <a class="release" href="https://github.com/jihanuo/EaseShell/releases/tag/v0.2.0-alpha.1"
+            ><i></i><span data-en="New in v0.2 · Paste files into SSH">v0.2 新功能 · 终端粘贴上传</span
+            ><svg aria-hidden="true"><use href="#arrow" /></svg
           ></a>
-          <a class="btn watch" href="#demo"
-            ><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M6.5 4.5q0-1.7 1.7-.8L21 11q1.4 1 0 2L8.2 20.3q-1.7.9-1.7-.8Z"
-                fill="currentColor"
-                stroke="none"
-              /></svg
-            ><span data-en="Watch the demo">观看操作演示</span></a
+          <h1 data-en="SSH that feels local">让 SSH 像本地一样顺手</h1>
+          <p
+            data-en="An SSH terminal and SFTP browser, side by side. Paste files in, edit in place and drag the results back."
           >
-        </div>
-        <div class="fine">
-          Windows x64 <b>·</b> 4.04 MB ZIP <b>·</b> <span data-en="Unsigned">未签名</span> <b>·</b> MIT
-        </div>
-      </section>
-
-      <section class="wrap workspace" id="workspace">
-        <div class="tabs" role="tablist" aria-label="工作区预览" data-label="Workspace preview">
-          <button
-            type="button"
-            role="tab"
-            aria-controls="preview"
-            aria-selected="true"
-            id="tab-workspace"
-            data-view="workspace"
-            tabindex="0"
-          >
-            <svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="2" y="4" width="20" height="16" rx="3" />
-              <path d="M14 4v16M5 9l3 3-3 3m4 0h2" /></svg
-            ><span data-en="Split view">终端与文件</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-controls="preview"
-            aria-selected="false"
-            id="tab-files"
-            data-view="files"
-            tabindex="-1"
-          >
-            <svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M2 7h20M12 3v18M5 11h4m6 0h4M5 15h3m7 0h2" />
-              <rect x="2" y="3" width="20" height="18" rx="3" /></svg
-            ><span data-en="File browser">双栏管理</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-controls="preview"
-            aria-selected="false"
-            id="tab-editor"
-            data-view="editor"
-            tabindex="-1"
-          >
-            <svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M13 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-6M10 14l.8-3.5L18 3.3a2.2 2.2 0 0 1 3.1 3.1L14 13.5 10 14ZM7 17h10"
-              /></svg
-            ><span data-en="Editor">远程编辑</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-controls="preview"
-            aria-selected="false"
-            id="tab-connect"
-            data-view="connect"
-            tabindex="-1"
-          >
-            <svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="15.5" cy="8.5" r="6.5" />
-              <path d="m10 12-8 8v2h5v-3h3l3-4.5M17 6.8l.2.2" /></svg
-            ><span data-en="Connections">主机连接</span>
-          </button>
-        </div>
-        <div id="preview" role="tabpanel" aria-labelledby="tab-workspace">
-          <button
-            class="capture"
-            type="button"
-            aria-label="放大界面截图"
-            data-label="Enlarge screenshot"
-            aria-haspopup="dialog"
-          >
-            <img
-              id="shot"
-              src="images/workspace-zh.png"
-              width="1320"
-              height="760"
-              fetchpriority="high"
-              alt="同一窗口中的 SSH 终端与远程文件"
-            />
-            <span class="expand"
-              ><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M9 3H3v6m12-6h6v6m0 6v6h-6M3 15v6h6" /></svg
-            ></span>
-          </button>
-          <p id="description" aria-live="polite">
-            左侧运行命令，右侧查看文件。终端报告当前路径时，文件栏可以自动跟随。
+            终端和文件并排打开。复制粘贴就能上传，双击编辑，拖回桌面。
           </p>
-        </div>
-      </section>
-
-      <section class="wrap benefits">
-        <article>
-          <svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M3 21 16 8M7 17c0-5.5.9-9.3 4.5-12.3a5.7 5.7 0 0 1 8.1 8.1L17.4 15H12l2.5 2.5C12 18.5 9 18.3 7 17Z"
-            />
-          </svg>
-          <h2><span data-en="Lightweight">轻量</span></h2>
-          <p>
-            <span
-              data-en="A 4.04 MB ZIP for Windows. EaseShell uses the system WebView2 runtime. Extract the ZIP and launch."
-              >Windows 压缩包约 4.04 MB。使用系统 WebView2，解压即可启动。</span
+          <div class="actions">
+            <a
+              class="primary"
+              href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.0-alpha.1/EaseShell-v0.2.0-alpha.1-windows-x64.zip"
+              ><svg aria-hidden="true"><use href="#windows" /></svg
+              ><span data-en="Download for Windows">下载 Windows 版</span></a
+            >
+            <a class="watch" href="#demo"
+              ><svg aria-hidden="true"><use href="#play" /></svg><span data-en="Watch the demo">观看演示</span
+              ><time datetime="PT26S">0:26</time></a
+            >
+          </div>
+          <p class="version">
+            <span data-en="x64 preview · 4.22 MB · Free &amp; open source"
+              >x64 开发预览版 · 4.22 MB · 免费开源</span
             >
           </p>
-        </article>
-        <article>
-          <svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M14 2 4 14h7l-1 8L21 9.5h-8Z" />
-          </svg>
-          <h2><span data-en="Fast">快速</span></h2>
-          <p>
-            <span
-              data-en="Your terminal and files share one SSH connection. Switch views without losing the current directory or line of input."
-              >终端与文件复用同一条 SSH 连接。在两个视图间切换，保留输入和当前目录。</span
-            >
-          </p>
-        </article>
-        <article>
-          <svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 3l17 6-7 3 8 8-2 2-8-8-2.5 6Z" />
-          </svg>
-          <h2><span data-en="Easy">方便</span></h2>
-          <p>
-            <span
-              data-en="Drag files or entire folders. Double-click a remote config to edit it. EaseShell checks for changes before saving."
-              >拖放文件或整份目录。要改一行配置，直接双击远端文件，保存前自动检查冲突。</span
-            >
-          </p>
-        </article>
-      </section>
-
-      <section class="wrap demo" id="demo">
-        <div class="copy">
-          <div class="eyebrow">SSH <span>+</span> SFTP</div>
-          <h2><span data-en="From script to report">从上传脚本到带回结果</span></h2>
-          <p>
-            <span
-              data-en="Upload a script and a CSV, run the script in the terminal, then open the new report and download it."
-              >把脚本和数据放到远端，在旁边的终端运行。刷新目录，打开新生成的报告，再下载到本地。</span
-            >
-          </p>
-          <a class="textlink" href="https://github.com/jihanuo/EaseShell/tree/main/examples"
-            ><span data-en="Get the example files">获取演示文件</span
-            ><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 19 19 5M6 5h13v13" /></svg
-          ></a>
         </div>
-        <figure>
-          <div class="movie">
-            <video
-              id="movie"
-              playsinline
-              muted
-              controls
-              preload="none"
-              poster="images/workspace-zh.png"
-              width="1220"
-              height="714"
-              aria-label="带字幕的示例操作"
-              data-label="Captioned file transfer walkthrough"
+        <div class="stage wrap" id="workspace">
+          <div class="scenes" role="tablist" aria-label="桌面功能" data-label="Desktop features">
+            <button
+              role="tab"
+              id="tab-workspace"
+              data-scene="workspace"
+              aria-selected="true"
+              aria-controls="preview"
+              tabindex="0"
             >
-              <source src="images/walkthrough-zh.webm" type="video/webm" />
-              <track kind="captions" srclang="zh" label="简体中文" src="images/walkthrough-zh.vtt" default />
-            </video>
-            <button type="button" class="play" aria-label="播放演示" data-label="Play walkthrough" hidden>
-              <svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M6.5 4.5q0-1.7 1.7-.8L21 11q1.4 1 0 2L8.2 20.3q-1.7.9-1.7-.8Z"
-                  fill="currentColor"
-                  stroke="none"
-                />
-              </svg>
+              <svg aria-hidden="true"><use href="#split" /></svg><span data-en="Split view">分屏工作</span>
+            </button>
+            <button
+              role="tab"
+              id="tab-paste"
+              data-scene="paste"
+              aria-selected="false"
+              aria-controls="preview"
+              tabindex="-1"
+            >
+              <svg aria-hidden="true"><use href="#upload" /></svg><span data-en="Paste">粘贴上传</span>
+            </button>
+            <button
+              role="tab"
+              id="tab-files"
+              data-scene="files"
+              aria-selected="false"
+              aria-controls="preview"
+              tabindex="-1"
+            >
+              <svg aria-hidden="true"><use href="#folder" /></svg><span data-en="Folders">双栏文件</span>
+            </button>
+            <button
+              role="tab"
+              id="tab-editor"
+              data-scene="editor"
+              aria-selected="false"
+              aria-controls="preview"
+              tabindex="-1"
+            >
+              <svg aria-hidden="true"><use href="#edit" /></svg><span data-en="Editor">远程编辑</span>
+            </button>
+            <button
+              role="tab"
+              id="tab-connect"
+              data-scene="connect"
+              aria-selected="false"
+              aria-controls="preview"
+              tabindex="-1"
+            >
+              <svg aria-hidden="true"><use href="#key" /></svg><span data-en="Hosts">主机连接</span>
+            </button>
+            <button
+              role="tab"
+              id="tab-settings"
+              data-scene="settings"
+              aria-selected="false"
+              aria-controls="preview"
+              tabindex="-1"
+            >
+              <svg aria-hidden="true"><use href="#adjust" /></svg><span data-en="Settings">偏好设置</span>
             </button>
           </div>
+          <div id="preview" role="tabpanel" aria-labelledby="tab-workspace">
+            <button class="window" aria-label="放大桌面界面" data-label="Enlarge desktop screenshot">
+              <img
+                id="shot"
+                src="images/workspace-zh.png"
+                alt="终端与 SFTP 文件列表并排显示"
+                width="1650"
+                height="950"
+                fetchpriority="high"
+                draggable="false"
+              />
+              <span class="expand"
+                ><svg aria-hidden="true"><use href="#expand" /></svg
+              ></span>
+            </button>
+            <p id="description" aria-live="polite">
+              左侧运行命令，右侧浏览文件。终端报告目录时，文件栏可以跟着切换。
+            </p>
+          </div>
+        </div>
+      </section>
+      <section class="numbers wrap" aria-labelledby="why">
+        <h2 id="why" data-en="Lightweight. Fast. Easy.">轻量、快速、方便</h2>
+        <dl>
+          <div>
+            <dt data-en="Windows download">Windows 压缩包</dt>
+            <dd>4.22 <small>MB</small></dd>
+          </div>
+          <div>
+            <dt data-en="Median startup, warm cache">热缓存启动中位数</dt>
+            <dd>509 <small>ms</small></dd>
+          </div>
+          <div>
+            <dt data-en="Paste to queue a single file">普通单文件粘贴入队</dt>
+            <dd>1 <small data-en="step">步</small></dd>
+          </div>
+        </dl>
+        <a href="https://github.com/jihanuo/EaseShell/blob/main/docs/VALIDATION.md"
+          ><span data-en="Test conditions and limits">查看测试环境和适用条件</span
+          ><svg aria-hidden="true"><use href="#up" /></svg
+        ></a>
+      </section>
+
+      <section class="story wrap" id="demo">
+        <div class="copy">
+          <div class="eyebrow" data-en="File transfer">文件传输</div>
+          <h2 data-en="From your desktop to your server. And back.">从桌面出发，把结果带回来。</h2>
+          <div class="steps" aria-label="演示章节" data-label="Demo chapters" role="group">
+            <button data-time="0" aria-pressed="true" aria-controls="movie">
+              <span class="num">01</span>
+              <strong data-en="Paste files into the terminal">把文件粘贴到终端</strong>
+              <span
+                class="desc"
+                data-en="Copy local files, press Ctrl+Shift+V in the terminal and check the destination. No paths are typed into the shell."
+                >本地复制文件，在终端按 Ctrl+Shift+V，确认目录后上传。路径不会写进命令行。</span
+              >
+            </button>
+            <button data-time="11.3" aria-pressed="false" aria-controls="movie">
+              <span class="num">02</span>
+              <strong data-en="Run and review side by side">运行脚本，查看结果</strong>
+              <span
+                class="desc"
+                data-en="Run the script on the left. Refresh the folder on the right and double-click the report to read it."
+                >在左边运行脚本，右边刷新目录。双击生成的报告，就能直接看内容。</span
+              >
+            </button>
+            <button data-time="19.98" aria-pressed="false" aria-controls="movie">
+              <span class="num">03</span>
+              <strong data-en="Bring the report home">把报告带回本地</strong>
+              <span
+                class="desc"
+                data-en="Choose a download folder, or drag the file to an empty spot in Windows File Explorer."
+                >选好下载位置，或直接把文件拖到 Windows 资源管理器的文件夹空白处。</span
+              >
+            </button>
+          </div>
+        </div>
+        <figure class="demo-art">
+          <div class="cinema">
+            <div class="player">
+              <video
+                id="movie"
+                width="1220"
+                height="714"
+                controls
+                playsinline
+                preload="none"
+                aria-label="文件往返演示"
+                data-label="File transfer walkthrough"
+                poster="images/paste-zh.png"
+                src="images/walkthrough-zh.webm"
+              >
+                <track
+                  default
+                  kind="captions"
+                  src="images/walkthrough-zh.vtt"
+                  srclang="zh"
+                  label="简体中文"
+                />
+              </video>
+              <button hidden class="play" aria-label="播放演示" data-label="Play demo" aria-controls="movie">
+                <svg aria-hidden="true"><use href="#play" /></svg>
+              </button>
+            </div>
+            <div class="transport" hidden>
+              <p id="caption" aria-live="off"></p>
+              <div class="timeline">
+                <button type="button" class="toggle-play" aria-label="播放" aria-controls="movie">
+                  <svg aria-hidden="true"><use href="#play" /></svg>
+                </button>
+                <input
+                  id="scrubber"
+                  type="range"
+                  value="0"
+                  min="0"
+                  max="26"
+                  step="0.1"
+                  aria-controls="movie"
+                  aria-label="播放进度"
+                  data-label="Seek video"
+                />
+                <output id="progress" for="scrubber">0:00 / 0:26</output>
+                <button type="button" class="fullscreen" aria-label="全屏" aria-controls="movie">
+                  <svg aria-hidden="true"><use href="#expand" /></svg>
+                </button>
+              </div>
+            </div>
+          </div>
           <figcaption>
-            <span data-en="Recorded in the app UI with simulated hosts and transfer responses."
-              >用实际应用界面录制，主机与传输响应为模拟数据。</span
+            <span data-en="App demo with sample files and a simulated host"
+              >应用录屏 · 示例文件与模拟主机</span
             >
             <a id="clip-link" href="images/walkthrough-zh.webm"
-              >WebM
-              <svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5 19 19 5M6 5h13v13" /></svg
+              ><span data-en="Open video">单独播放</span><svg aria-hidden="true"><use href="#up" /></svg
+            ></a>
+            <a class="examples" href="https://github.com/jihanuo/EaseShell/tree/main/examples"
+              ><span data-en="Try the example">获取示例</span><svg aria-hidden="true"><use href="#up" /></svg
             ></a>
           </figcaption>
         </figure>
       </section>
-      <section class="wrap start" id="start">
-        <div class="eyebrow">WINDOWS <span>/</span> x64</div>
-        <h2><span data-en="Your first connection">第一次连接</span></h2>
-        <ol>
-          <li>
-            <h3><span data-en="Extract the ZIP">完整解压</span></h3>
-            <p>
-              <span data-en="Keep the DLLs together and run ">保留同目录下的 DLL，运行 </span
-              ><code>easeshell.exe</code><span data-en=" with ">。需要 </span
-              ><a href="https://developer.microsoft.com/en-us/microsoft-edge/webview2/">WebView2 Runtime</a
-              ><span data-en=".">。</span>
+      <section class="phone-story" id="mobile">
+        <div class="wrap story">
+          <div class="copy">
+            <div class="eyebrow" data-en="Android · In development">Android · 开发中</div>
+            <h2 data-en="One hand. One session.">终端和文件，单手切换。</h2>
+            <p
+              data-en="Switch views without losing your session. The keys and file actions you use most are right under your thumb."
+            >
+              轻点顶部就能切换视图，原来的会话一直保留。常用按键和文件操作放在拇指够得到的地方。
             </p>
-          </li>
-          <li>
-            <h3><span data-en="Add a host">添加主机</span></h3>
-            <p>
-              <span data-en="Paste a destination like ">粘贴类似 </span><code>alex@host:22</code
-              ><span data-en=", or import static entries from your OpenSSH config.">
-                的地址，或导入已有的 OpenSSH 静态配置。</span
+            <div class="modes" role="group" aria-label="预览手机界面" data-label="Preview mobile screens">
+              <button data-phone="hosts" data-en="Hosts" aria-pressed="false" aria-controls="phone-screen">
+                主机
+              </button>
+              <button
+                data-phone="terminal"
+                data-en="Terminal"
+                aria-pressed="false"
+                aria-controls="phone-screen"
               >
-            </p>
-          </li>
-          <li>
-            <h3><span data-en="Choose how to sign in">选择登录方式</span></h3>
-            <p>
-              <span
-                data-en="Choose a password, private key or SSH Agent. Confirm the host and open the file browser."
-                >支持密码、私钥和 SSH Agent。核对主机后连接，打开文件页即可传输。</span
+                终端
+              </button>
+              <button data-phone="files" data-en="Files" aria-pressed="true" aria-controls="phone-screen">
+                文件
+              </button>
+              <button data-phone="sheet" data-en="Actions" aria-pressed="false" aria-controls="phone-screen">
+                操作
+              </button>
+              <button
+                data-phone="settings"
+                data-en="Settings"
+                aria-pressed="false"
+                aria-controls="phone-screen"
               >
+                设置
+              </button>
+            </div>
+            <p class="detail" id="phone-detail" aria-live="polite">单击进入文件夹，长按多选，下拉刷新。</p>
+          </div>
+          <div class="devices" aria-label="Android 界面预览" data-label="Android interface preview">
+            <div class="handset back" aria-hidden="true">
+              <img loading="lazy" src="images/phone-terminal-zh.png" alt="" width="780" height="1608" />
+            </div>
+            <button class="handset front" aria-label="放大手机界面" data-label="Enlarge phone screenshot">
+              <img
+                id="phone-screen"
+                loading="lazy"
+                src="images/phone-files-zh.png"
+                alt="单栏文件与底部操作区"
+                width="780"
+                height="1608"
+                draggable="false"
+              />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="faq wrap" id="faq">
+        <div>
+          <div class="eyebrow" data-en="Good to know">使用之前</div>
+          <h2 data-en="Common questions">常见问题</h2>
+          <a id="docs" href="https://github.com/jihanuo/EaseShell/blob/main/README.zh-CN.md"
+            ><span data-en="Read the guide">查看使用指南</span><svg aria-hidden="true"><use href="#up" /></svg
+          ></a>
+        </div>
+        <div class="questions">
+          <details>
+            <summary data-en="Do I need an account or subscription?">需要注册或付费吗？</summary>
+            <p
+              data-en="No. EaseShell is free under the MIT license. Connect directly to your own SSH server using a password, key file or SSH agent."
+            >
+              不需要。EaseShell 采用 MIT 许可，免费开源。用服务器的用户名和密码、私钥文件或 SSH Agent
+              就能直接连接。
             </p>
-          </li>
-        </ol>
-        <div class="ready">
-          <div>
-            <h3><span data-en="Windows x64 developer preview">Windows x64 开发预览版</span></h3>
-            <p>
-              <span
-                data-en="Unsigned build for test hosts. Use Settings to select English. Other platforms are pending device validation."
-                >当前版本未签名，建议先在测试主机体验。macOS、Linux 桌面和 Android 待实机验收。</span
-              >
+          </details>
+          <details>
+            <summary data-en="Which platforms can I download today?">现在哪些系统可以下载？</summary>
+            <p
+              data-en="This unsigned preview is for Windows x64 with the WebView2 Runtime. Linux, macOS and Android are in testing. The mobile screenshots show the Android interface with sample data."
+            >
+              当前提供 Windows x64 未签名开发预览版，需要 WebView2 运行时。Linux、macOS 和 Android
+              还在测试，手机截图展示的是 Android 界面和示例数据。
             </p>
-            <a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.1.0-alpha.2" class="textlink"
-              ><span data-en="Release notes and checksum">版本说明与校验文件</span
-              ><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5 19 19 5M6 5h13v13" /></svg
+          </details>
+          <details>
+            <summary data-en="How does the terminal know where to upload?">
+              在终端粘贴文件，怎么确定上传到哪里？
+            </summary>
+            <p
+              data-en="If the shell reports a directory for the matching host, EaseShell suggests it. Otherwise choose a folder. Check the host and path before uploading. Ctrl+C still interrupts your command."
+            >
+              终端报告的主机与当前连接匹配时，EaseShell
+              会把目录填到确认栏。没有可靠目录时，你可以手选。上传前可以核对主机和路径，Ctrl+C
+              仍用于中断命令。
+            </p>
+          </details>
+          <details>
+            <summary data-en="What if the target already exists?">
+              遇到同名文件，或者别人先改了配置呢？
+            </summary>
+            <p
+              data-en="Transfers can keep both files or skip existing items. The remote editor checks for changes before saving. If the file changed, it keeps your draft for review."
+            >
+              传输时可以保留两份，或跳过已有项。远程编辑保存前会检查文件是否变更。发现冲突会保留草稿，让你先核对。
+            </p>
+          </details>
+          <details>
+            <summary data-en="Where are my hosts and credentials stored?">主机和登录信息存在哪里？</summary>
+            <p
+              data-en="Saved hosts and preferences live on your computer. On Windows, saved passwords and key passphrases use Credential Manager. Connect once for a temporary session without saving a host."
+            >
+              主机和偏好保存在本机。Windows
+              上选择记住的密码和私钥口令交给系统凭据管理器。临时排查可以用「仅连接这一次」，无需保存主机。
+            </p>
+          </details>
+        </div>
+      </section>
+
+      <section id="start" class="start">
+        <div class="wrap">
+          <img class="mark" alt="" src="mark.svg" width="56" height="56" />
+          <h2 data-en="Open your first session">连接你的第一台主机</h2>
+          <p data-en="Extract the entire ZIP and open easeshell.exe. No account or installer needed.">
+            解压完整压缩包，双击 easeshell.exe。免安装，无需注册。
+          </p>
+          <div class="actions">
+            <a
+              class="primary"
+              href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.0-alpha.1/EaseShell-v0.2.0-alpha.1-windows-x64.zip"
+              ><svg aria-hidden="true"><use href="#windows" /></svg
+              ><span data-en="Download for Windows">下载 Windows 版</span></a
+            >
+            <a class="secondary" href="https://github.com/jihanuo/EaseShell"
+              ><span data-en="Source on GitHub">GitHub 源码</span
+              ><svg aria-hidden="true"><use href="#up" /></svg
             ></a>
           </div>
-          <a
-            class="btn solid download"
-            href="https://github.com/jihanuo/EaseShell/releases/download/v0.1.0-alpha.2/EaseShell-v0.1.0-alpha.2-windows-x64.zip"
-            ><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                fill="currentColor"
-                stroke="none"
-                d="M2 2h9v9H2zM13 2h9v9h-9zM2 13h9v9H2zM13 13h9v9h-9z"
-              /></svg
-            ><span data-en="Download for Windows">下载 Windows 版</span
-            ><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 2v13m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" /></svg
-          ></a>
+          <p class="version">
+            <a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.2.0-alpha.1">v0.2.0-alpha.1</a> ·
+            <span data-en="x64 · Unsigned preview">x64 · 未签名开发预览版</span> ·
+            <a
+              href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.0-alpha.1/SHA256SUMS.txt"
+              data-en="Checksums"
+              >校验文件</a
+            >
+          </p>
         </div>
       </section>
     </main>
-    <footer>
-      <div class="wrap">
-        <a class="brand" href="#top"><img src="mark.svg" width="31" height="31" alt="" />EaseShell</a>
-        <span>© 2026 jihanuo</span>
-        <a href="https://github.com/jihanuo/EaseShell/blob/main/LICENSE">MIT</a>
-        <a id="docs" href="https://github.com/jihanuo/EaseShell/blob/main/README.zh-CN.md"
-          ><span data-en="Docs">使用文档</span></a
-        >
-        <a href="https://github.com/jihanuo/EaseShell/blob/main/ROADMAP.md"
-          ><span data-en="Roadmap">路线图</span></a
-        >
-        <a href="https://github.com/jihanuo/EaseShell/issues"><span data-en="Feedback">反馈问题</span></a>
+    <footer class="wrap">
+      <a class="brand" href="#top"><img width="26" height="26" src="mark.svg" alt="" />EaseShell</a>
+      <div>
+        <a href="https://github.com/jihanuo/EaseShell/blob/main/CHANGELOG.md" data-en="Changelog">更新日志</a
+        ><a href="https://github.com/jihanuo/EaseShell/blob/main/ROADMAP.md" data-en="Roadmap">开发计划</a
+        ><a href="https://github.com/jihanuo/EaseShell/issues" data-en="Feedback">反馈问题</a
+        ><a href="https://github.com/jihanuo/EaseShell/blob/main/LICENSE">MIT License</a>
       </div>
     </footer>
-    <dialog id="zoom" aria-label="界面截图" data-label="Screenshot">
-      <button aria-label="关闭" data-label="Close" type="button">
-        <svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="m5 5 14 14M19 5 5 19" />
-        </svg>
-      </button>
-      <img id="big" alt="" />
+    <dialog id="zoom" aria-label="界面大图" data-label="Screenshot viewer">
+      <div class="zoom-bar">
+        <span id="shot-name"></span
+        ><button class="scale" aria-label="切换原始尺寸" data-label="Toggle actual size">
+          <svg aria-hidden="true"><use href="#expand" /></svg></button
+        ><button class="close" autofocus aria-label="关闭" data-label="Close">
+          <svg aria-hidden="true"><use href="#close" /></svg>
+        </button>
+      </div>
+      <div class="canvas"><img id="big" alt="" /></div>
     </dialog>
   </body>
 </html>

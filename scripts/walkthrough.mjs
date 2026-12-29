@@ -71,8 +71,6 @@ try {
     await page.goto(url)
     await page.locator('.ks-server').first().waitFor()
     await page.evaluate(async () => {
-      const { emit } = await import('/node_modules/@tauri-apps/api/event.js')
-      window.demoEmit = emit
       const pointer = document.createElement('div')
       pointer.id = 'pointer'
       pointer.style.cssText =
@@ -132,25 +130,30 @@ try {
       await hit(page.locator('.ks-name').first(), true)
       await page.waitForFunction(() => window.terminalStarts === 1)
       await output(prompt)
+      await page.evaluate(() => {
+        window.reporters[0]('file://lab-01.example/home/alex/reports')
+        window.changeClip({ files: window.inbox })
+      })
       await wait(1300)
       await caption('打开分屏，终端和文件并排显示', 'Open files beside the terminal')
       await hit(button('终端与文件分屏', 'Split terminal and files'))
       await wait(1700)
-      await caption('把示例脚本和数据拖入远程目录', 'Drop the script and CSV into the remote folder')
-      const rect = await page.locator('.ks-columnarea').boundingBox()
-      const x = rect.x + rect.width * 0.55,
-        y = rect.y + rect.height * 0.45
-      await move(1210, y)
-      await page.evaluate(() => window.demoEmit('ease-enter', 2))
-      await move(x, y)
-      await page.evaluate(([x, y]) => window.demoEmit('ease-drag', [x, y, null]), [x, y])
-      await wait(1150)
-      await page.evaluate(([x, y]) => window.demoEmit('ease-drag', [x, y, { Ok: window.inbox }]), [x, y])
+      await caption(
+        '本地复制两个文件，点终端的粘贴按钮',
+        'Copy two local files, then click Paste in the terminal',
+      )
+      await hit(button('粘贴', 'Paste'))
+      await page.locator('.upload-dock').waitFor()
+      await page.waitForFunction(
+        () => document.querySelector('.upload-dock input')?.value === '/home/alex/reports',
+      )
+      await wait(1050)
+      await caption('确认主机和目录，上传到 reports', 'Check the host and folder. Upload to reports.')
       const modal = page.getByRole('dialog')
-      await modal.waitFor()
       await wait(1650)
-      await hit(button('上传', 'Upload', modal))
+      await hit(button('上传', 'Upload', page.locator('.upload-dock')))
       assert.deepEqual([await complete(1, true), await complete(2, true)].sort(), sample)
+      assert.equal(await page.evaluate(() => window.terminalInput.join('')), '')
       await wait(1200)
       await caption('直接在左边运行脚本，生成报告', 'Run the script in the same workspace')
       await hit(page.locator('.xterm-screen'))
@@ -189,8 +192,8 @@ try {
       await hit(button('下载', 'Download', modal))
       assert.equal(await complete(3, false), 'report.txt')
       await caption(
-        '完成。终端和目录都还在原处。',
-        'Done. Your shell and folder are right where you left them.',
+        '报告已下载，继续在原终端工作。',
+        'The report is saved. Keep working in the same terminal.',
       )
       await wait(2150)
       assert.deepEqual(errors, [])
