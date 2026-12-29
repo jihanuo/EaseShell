@@ -94,7 +94,17 @@ enum Export {
 
 #[cfg(any(target_os = "linux", target_os = "macos", test))]
 fn file_url(uri: &str) -> R<PathBuf> {
-    if !uri.starts_with("file:///") && !uri.starts_with("file://localhost/") {
+    let rest = uri
+        .strip_prefix("file:///")
+        .or_else(|| uri.strip_prefix("file://localhost/"))
+        .ok_or(INVALID)?;
+    // Check the original spelling first. Some URL parsers normalize four slashes.
+    if rest.starts_with('/')
+        || rest.contains(['?', '#', '\\'])
+        || rest.contains("%00")
+        || rest.to_ascii_lowercase().contains("%2f")
+        || rest.to_ascii_lowercase().contains("%5c")
+    {
         return Err(INVALID.into());
     }
     let url = url::Url::parse(uri).map_err(|_| INVALID)?;
@@ -293,10 +303,12 @@ mod tests {
             "file://server/share/file",
             "https://example.org/demo",
             "file:////server/share",
+            "file://localhost//server/share",
+            "file:///%2fserver/share",
             "file:///tmp/a%00b",
             "file:///tmp/name?x",
         ] {
-            assert!(file_url(uri).is_err());
+            assert!(file_url(uri).is_err(), "unexpected path: {uri}");
         }
         let uri = if cfg!(windows) {
             "file:///C:/tmp/a%20b"
