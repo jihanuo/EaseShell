@@ -15,6 +15,8 @@ pub struct Grant {
     target: Option<(String, String, String)>,
     session: Option<std::sync::Weak<crate::Active>>,
     image: Option<Arc<Vec<u8>>>,
+    #[cfg(target_os = "android")]
+    document: Option<Arc<tempfile::TempDir>>,
 }
 #[derive(Clone, Serialize)]
 pub struct Choice {
@@ -125,6 +127,8 @@ pub(crate) fn grant(state: &App, paths: Vec<PathBuf>, upload: bool) -> R<Vec<Cho
                 target: None,
                 session: None,
                 image: None,
+                #[cfg(target_os = "android")]
+                document: None,
             },
         ));
         items.push(Choice {
@@ -171,6 +175,8 @@ pub(crate) fn picture(state: &App, bytes: Vec<u8>) -> R<Choice> {
             target: None,
             session: None,
             image: Some(Arc::new(bytes)),
+            #[cfg(target_os = "android")]
+            document: None,
         },
     );
     Ok(Choice {
@@ -208,6 +214,39 @@ pub async fn drop_target(state: State<'_, App>, count: usize) -> R<Vec<Choice>> 
     let folder = crate::desktop::destination().await?;
     grant(&state, vec![folder; count], false)
 }
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn choose(
+    state: State<'_, App>,
+    docs: State<'_, super::documents::Documents>,
+    kind: String,
+    count: usize,
+) -> R<Vec<Choice>> {
+    let upload = match kind.as_str() {
+        "upload" | "shared" => true,
+        "download" if count == 1 => false,
+        _ => return Err("手机端每次请选择一个普通文件".into()),
+    };
+    let temp = Arc::new(docs.stage()?);
+    let (name, local) = if upload {
+        let Some(name) = docs.read(&temp, kind == "shared").await? else {
+            return Ok(vec![]);
+        };
+        valid(&name)?;
+        (name, temp.path().join("payload"))
+    } else {
+        ("".to_string(), temp.path().to_owned())
+    };
+    let mut items = grant(&state, vec![local], upload)?;
+    for item in &mut items {
+        item.name = name.clone();
+        let mut table = state.grants.lock().map_err(err)?;
+        let entry = table.get_mut(&item.token).ok_or("授权已失效")?;
+        entry.document = Some(temp.clone());
+    }
+    Ok(items)
+}
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn choose(
     state: State<'_, App>,
@@ -403,7 +442,12 @@ fn bind(state: &App, id: &str, requests: &[Request]) -> R<()> {
     Ok(())
 }
 #[tauri::command]
-pub async fn transfer(state: State<'_, App>, req: Request, progress: Progress) -> R<Receipt> {
+pub async fn transfer(
+    state: State<'_, App>,
+    req: Request,
+    progress: Progress,
+    app: tauri::AppHandle,
+) -> R<Receipt> {
     if !state
         .grants
         .lock()
@@ -413,7 +457,43 @@ pub async fn transfer(state: State<'_, App>, req: Request, progress: Progress) -
     {
         return Err("授权已失效".into());
     }
-    run(&state, req, progress).await
+    #[cfg(desktop)]
+    {
+        let _ = app;
+        run(&state, req, progress).await
+    }
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        let docs = app.state::<super::documents::Documents>();
+        let g = state
+            .grants
+            .lock()
+            .map_err(err)?
+            .get(&req.token)
+            .cloned()
+            .ok_or("授权已失效")?;
+        let temp = g.document.ok_or("授权已失效")?;
+        let marker = docs.begin()?;
+        let token = req.token.clone();
+        let mut result = run(&state, req, progress).await;
+        if !g.upload {
+            state.downloads.lock().map_err(err)?.remove(&token);
+            if let Ok(receipt) = &mut result {
+                if !receipt.skipped {
+                    match docs.save(&temp, &receipt.name).await {
+                        Ok(name) => receipt.name = name,
+                        Err(e) => result = Err(e),
+                    }
+                }
+            }
+        }
+        if result.is_err() {
+            state.grants.lock().map_err(err)?.remove(&token);
+        }
+        let _ = std::fs::remove_file(marker);
+        result
+    }
 }
 async fn run(state: &App, req: Request, progress: Progress) -> R<Receipt> {
     let a = state.get(&req.id)?;
@@ -574,6 +654,9 @@ async fn run(state: &App, req: Request, progress: Progress) -> R<Receipt> {
                     // Unix file types are mutually exclusive. Check the complete type
                     // on every step, even if the directory listing called this a file.
                     let kind = s.symlink_metadata(&remote).await.map_err(err)?.file_type();
+                    if cfg!(target_os = "android") && !kind.is_file() {
+                        return Err("手机端每次请选择一个普通文件".into());
+                    }
                     if kind.is_dir() {
                         let children = ease_core::list(&s, &remote).await.map_err(err)?;
                         std::fs::create_dir(&local).map_err(err)?;

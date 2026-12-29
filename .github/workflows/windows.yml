@@ -5,17 +5,48 @@ on:
     paths-ignore: ['site/**', '**.md', 'LICENSE']
   pull_request:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Validation target
+        default: all
+        type: choice
+        options: [all, desktop, android]
 permissions:
   contents: read
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: validation-${{ github.ref }}-${{ inputs.suite || 'all' }}
   cancel-in-progress: true
 env:
   CARGO_TERM_COLOR: never
   CARGO_PROFILE_DEV_DEBUG: '0'
   RUSTUP_TOOLCHAIN: '1.98.1'
 jobs:
+  android:
+    if: inputs.suite != 'desktop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.24.0'
+          cache: npm
+      - name: Configure the runner's Android toolchain
+        run: |
+          echo "NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          rustup toolchain install 1.98.1 --profile minimal --target aarch64-linux-android
+          npm ci --ignore-scripts
+      - name: Build a debug APK for ARM64 without uploading it
+        run: |
+          npm run tauri -- android init --ci --skip-targets-install
+          python3 scripts/android.py
+          npm run tauri -- android build --debug --apk --ci --target aarch64
+          git diff --exit-code Cargo.lock
   windows:
+    if: inputs.suite != 'android'
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
@@ -60,6 +91,7 @@ jobs:
         run: python tests/loopback.py cargo test --locked -p easeshell --features custom-protocol -- --ignored --test-threads=1
       - run: cargo build --locked -p easeshell --features custom-protocol
   desktop:
+    if: inputs.suite != 'android'
     strategy:
       fail-fast: false
       matrix:

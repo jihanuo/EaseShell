@@ -3,6 +3,7 @@ use super::{err, storage::Store, R};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use tauri::State;
+#[cfg(desktop)]
 use tokio::io::AsyncReadExt;
 
 #[derive(Serialize, Deserialize, Debug, Default, Clone)]
@@ -98,6 +99,14 @@ fn parse(text: &str) -> Preview {
     }
     p
 }
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn preview_ssh_config(
+    docs: State<'_, super::documents::Documents>,
+) -> R<Option<Preview>> {
+    Ok(docs.text().await?.map(|text| parse(&text)))
+}
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn preview_ssh_config(db: State<'_, Store>) -> R<Option<Preview>> {
     let Some(file) = rfd::AsyncFileDialog::new()

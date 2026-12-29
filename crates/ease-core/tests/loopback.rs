@@ -237,6 +237,11 @@ async fn run() -> Result<()> {
     let k = PathBuf::from(env::var("EASE_KEY")?);
     let keyed = Session::login(host, port, "demo", pin.clone(), password.clone(), Some(&k)).await?;
     keyed.disconnect().await?;
+    let document = std::fs::read_to_string(&k)?;
+    let authorized =
+        Session::login_document(host, port, "demo", pin.clone(), password.clone(), &document)
+            .await?;
+    authorized.disconnect().await?;
     let ssh = Session::login(host, port, "demo", pin.clone(), password.clone(), None).await?;
     let mut term = ssh.shell(100, 30).await?;
     term.window_change(80, 24, 0, 0).await?;

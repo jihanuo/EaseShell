@@ -86,6 +86,11 @@ async fn wait_for_request(ch: &mut Pty, name: &str) -> Result<()> {
 mod local_agent;
 pub use local_agent::identities as agent_identities;
 
+enum KeySource<'a> {
+    File(&'a Path),
+    Document(&'a str),
+}
+
 impl Session {
     pub async fn login(
         host: &str,
@@ -95,7 +100,40 @@ impl Session {
         password: String,
         key: Option<&Path>,
     ) -> Result<Self> {
-        Self::authenticate(host, port, user, pin, password, key, None).await
+        Self::authenticate(
+            host,
+            port,
+            user,
+            pin,
+            password,
+            key.map(KeySource::File),
+            None,
+        )
+        .await
+    }
+    /// One-time document authorization. Never create a local key file.
+    pub async fn login_document(
+        host: &str,
+        port: u16,
+        user: &str,
+        pin: String,
+        password: String,
+        key: &str,
+    ) -> Result<Self> {
+        ensure!(
+            !key.is_empty() && key.len() <= 1024 * 1024,
+            "请检查私钥文件"
+        );
+        Self::authenticate(
+            host,
+            port,
+            user,
+            pin,
+            password,
+            Some(KeySource::Document(key)),
+            None,
+        )
+        .await
     }
     pub async fn login_agent(
         host: &str,
@@ -112,7 +150,7 @@ impl Session {
         user: &str,
         pin: String,
         password: String,
-        key: Option<&Path>,
+        key: Option<KeySource<'_>>,
         agent_id: Option<&str>,
     ) -> Result<Self> {
         let verify = Verify {
@@ -132,9 +170,13 @@ impl Session {
             local_agent::login(&mut ssh, user, id).await?;
             return Ok(Self(ssh));
         }
-        let auth = if let Some(path) = key {
-            let key = load_secret_key(path, (!password.is_empty()).then_some(password.as_str()))
-                .context("无法读取私钥，请检查文件和口令")?;
+        let auth = if let Some(source) = key {
+            let passphrase = (!password.is_empty()).then_some(password.as_str());
+            let key = match source {
+                KeySource::File(path) => load_secret_key(path, passphrase),
+                KeySource::Document(text) => decode_secret_key(text, passphrase),
+            }
+            .context("无法读取私钥，请检查文件和口令")?;
             let alg = ssh.best_supported_rsa_hash().await?.flatten();
             ssh.authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), alg))
                 .await?
