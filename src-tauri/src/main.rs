@@ -1,8 +1,10 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 #[cfg(windows)]
 mod desktop;
+mod exchange;
 mod files;
 mod import;
+mod library;
 mod storage;
 mod terminal;
 use ease_core::{Entry, Session};
@@ -30,6 +32,9 @@ struct Active {
 }
 #[derive(Default)]
 struct App {
+    searches: Mutex<HashMap<String, (String, Arc<AtomicBool>)>>,
+    temporary: Mutex<HashMap<String, Host>>,
+    remote: Mutex<Option<exchange::LocalReference>>,
     unsaved: AtomicBool,
     picked_key: Mutex<Option<String>>,
     probes: Mutex<HashMap<String, (i64, ease_core::Identity)>>,
@@ -39,6 +44,18 @@ struct App {
     controls: Mutex<HashMap<String, Arc<files::TransferControl>>>,
 }
 impl App {
+    fn profile(&self, db: &Store, id: &str) -> R<Host> {
+        if id.starts_with("temp:") {
+            return self
+                .temporary
+                .lock()
+                .map_err(err)?
+                .get(id)
+                .cloned()
+                .ok_or("临时连接已关闭".into());
+        }
+        db.get(id)
+    }
     fn get(&self, id: &str) -> R<Arc<Active>> {
         self.sessions
             .lock()
@@ -58,6 +75,39 @@ impl App {
 #[tauri::command]
 fn workspace(db: State<Store>) -> R<storage::Snapshot> {
     db.snapshot()
+}
+#[tauri::command]
+fn temporary_host(state: State<App>, db: State<Store>, host: Host) -> R<Host> {
+    let mut host = Store::normalize(host)?;
+    if host.key_path.is_some() || !host.id.is_empty() {
+        return Err("临时连接不保存密钥路径".into());
+    }
+    host.group.clear();
+    host.pinned = false;
+    host.last_used = 0;
+    host.revision = 1;
+    host.id = format!("temp:{}", uuid::Uuid::new_v4());
+    host.production |= db
+        .snapshot()?
+        .hosts
+        .iter()
+        .any(|h| h.production && host.address == h.address && host.port == h.port);
+    state
+        .temporary
+        .lock()
+        .map_err(err)?
+        .insert(host.id.clone(), host.clone());
+    Ok(host)
+}
+#[tauri::command]
+fn discard_temporary(state: State<App>, id: String) -> R<()> {
+    if !id.starts_with("temp:") {
+        return Err("无效操作".into());
+    }
+    state.idle(&id)?;
+    state.temporary.lock().map_err(err)?.remove(&id);
+    state.probes.lock().map_err(err)?.remove(&id);
+    Ok(())
 }
 #[tauri::command]
 fn save_host(db: State<Store>, state: State<App>, host: Host) -> R<String> {
@@ -149,6 +199,15 @@ fn manage(db: State<Store>, state: State<App>, id: String, action: String) -> R<
             {
                 state.idle(&v.id)?
             }
+            for v in state
+                .temporary
+                .lock()
+                .map_err(err)?
+                .values()
+                .filter(|v| v.address == h.address && v.port == h.port)
+            {
+                state.idle(&v.id)?
+            }
             db.reset(&h)
         }
         _ => Err("无效操作".into()),
@@ -157,10 +216,16 @@ fn manage(db: State<Store>, state: State<App>, id: String, action: String) -> R<
 #[tauri::command]
 async fn probe(state: State<'_, App>, db: State<'_, Store>, id: String) -> R<(String, bool, bool)> {
     state.probes.lock().map_err(err)?.remove(&id);
-    let h = db.get(&id)?;
+    let h = state.profile(&db, &id)?;
     let k = ease_core::identity(&h.address, h.port).await.map_err(err)?;
+    if state.profile(&db, &id)? != h {
+        return Err("配置已变化，请重新连接".into());
+    }
     let trusted = db.check(&h, &k, false)?;
-    let stored = trusted && h.auth != "agent" && storage::read(&h, &k.fingerprint).is_ok();
+    let stored = trusted
+        && !id.starts_with("temp:")
+        && h.auth != "agent"
+        && storage::read(&h, &k.fingerprint).is_ok();
     let pin = k.fingerprint.clone();
     state
         .probes
@@ -181,7 +246,11 @@ struct Login {
 }
 #[tauri::command]
 async fn connect(state: State<'_, App>, db: State<'_, Store>, login: Login) -> R<String> {
-    let h = db.get(&login.id)?;
+    let h = state.profile(&db, &login.id)?;
+    let temporary = h.id.starts_with("temp:");
+    if temporary && (login.remember || login.saved) {
+        return Err("临时连接不保存凭据".into());
+    }
     if let Ok(active) = state.get(&h.id) {
         if !active.ssh.is_closed() || active.cancel.lock().map_err(err)?.is_some() {
             return Err("已有连接或传输仍在进行".into());
@@ -252,14 +321,16 @@ async fn connect(state: State<'_, App>, db: State<'_, Store>, login: Login) -> R
     .await
     .map_err(err)?
     .map_err(err)?;
-    if db.get(&h.id)? != h {
+    if state.profile(&db, &h.id)? != h {
         return Err("主机配置已变化".into());
     }
     if !db.check(&h, &k, login.accept)? {
         return Err("主机信任已撤销".into());
     }
     state.probes.lock().map_err(err)?.remove(&h.id);
-    let _ = db.touch(&h.id);
+    if !temporary {
+        let _ = db.touch(&h.id);
+    }
     let warning = save
         .and_then(|p| storage::remember(&h, &k.fingerprint, &p).err())
         .unwrap_or_default();
@@ -293,6 +364,49 @@ async fn resolve_remote(state: State<'_, App>, id: String, path: String) -> R<(S
         if parent.is_empty() { "/" } else { parent }.to_owned(),
         name.into(),
     ))
+}
+#[tauri::command]
+fn stop_search(state: State<App>, id: String, token: String) -> R<()> {
+    if let Some((t, stop)) = state.searches.lock().map_err(err)?.get(&id) {
+        if t == &token {
+            stop.store(true, Ordering::Relaxed)
+        }
+    }
+    Ok(())
+}
+#[tauri::command]
+async fn search_remote(
+    state: State<'_, App>,
+    id: String,
+    token: String,
+    query: ease_core::search::Query,
+    page: tauri::ipc::Channel<Vec<ease_core::search::Found>>,
+) -> R<ease_core::search::Summary> {
+    let a = state.get(&id)?;
+    let stop = Arc::new(AtomicBool::new(false));
+    if let Some((_, old)) = state
+        .searches
+        .lock()
+        .map_err(err)?
+        .insert(id.clone(), (token.clone(), stop.clone()))
+    {
+        old.store(true, Ordering::Relaxed);
+    }
+    let result = async {
+        let s = a.ssh.sftp().await.map_err(err)?;
+        let result = ease_core::search::find(&s, &query, &stop, |items| page.send(items).is_ok())
+            .await
+            .map_err(err);
+        let _ = s.close().await;
+        result
+    }
+    .await;
+    state
+        .searches
+        .lock()
+        .map_err(err)?
+        .retain(|key, (t, _)| key != &id || *t != token);
+    result
 }
 #[tauri::command]
 async fn browse(state: State<'_, App>, id: String, path: String) -> R<(String, Vec<Entry>)> {
@@ -404,6 +518,11 @@ async fn disconnect(state: State<'_, App>, id: String) -> R<()> {
         return Err("请先完成传输".into());
     }
     state.sessions.lock().map_err(err)?.remove(&id);
+    if let Some((_, stop)) = state.searches.lock().map_err(err)?.remove(&id) {
+        stop.store(true, Ordering::Relaxed);
+    }
+    state.probes.lock().map_err(err)?.remove(&id);
+    state.temporary.lock().map_err(err)?.remove(&id);
     a.terms.lock().map_err(err)?.clear();
     let _ = timeout(Duration::from_secs(3), a.ssh.disconnect()).await;
     Ok(())
@@ -485,6 +604,11 @@ fn main() {
             editor_dirty,
             workspace,
             save_host,
+            library::saved_items,
+            library::save_item,
+            library::remove_item,
+            temporary_host,
+            discard_temporary,
             import::preview_ssh_config,
             import::import_profiles,
             choose_key,
@@ -502,16 +626,20 @@ fn main() {
             terminal::input,
             terminal::ack,
             resolve_remote,
+            search_remote,
+            stop_search,
             browse,
             mkdir,
             change_files,
             files::choose,
             #[cfg(windows)]
             files::drop_target,
-            #[cfg(windows)]
-            files::paste_files,
-            #[cfg(windows)]
-            desktop::copy_downloads,
+            exchange::exchange_capabilities,
+            exchange::paste_formats,
+            exchange::inspect_paste,
+            exchange::copy_remote,
+            exchange::copy_downloads,
+            files::bind_transfers,
             files::transfer,
             files::control_transfer,
             files::release,

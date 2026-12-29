@@ -105,7 +105,7 @@ impl Store {
         let version = db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?;
         match version {
             0 => db.execute_batch(include_str!("../../docs/design/schema.sql"))?,
-            1..=4 => {
+            1..=5 => {
                 // Keep a consistent, non-overwriting copy for the previous desktop build.
                 let backup = path.with_extension(format!("v{version}.{}.sqlite3", Uuid::new_v4()));
                 db.execute(
@@ -129,7 +129,7 @@ impl Store {
                 )?;
                 }
             }
-            5 => (),
+            6 => (),
             _ => return Err(rusqlite::Error::InvalidQuery),
         }
         if version < 4 {
@@ -137,6 +137,9 @@ impl Store {
         }
         if version < 5 {
             db.execute_batch(include_str!("../../docs/design/upgrade-v5.sql"))?;
+        }
+        if version < 6 {
+            db.execute_batch(include_str!("../../docs/design/upgrade-v6.sql"))?;
         }
         Ok(Self(Mutex::new(db)))
     }
@@ -273,7 +276,7 @@ impl Store {
             .map_err(err)?;
         Ok(())
     }
-    pub fn save(&self, mut h: Host) -> R<String> {
+    pub(crate) fn normalize(mut h: Host) -> R<Host> {
         h.name = h.name.trim().into();
         h.user = h.user.trim().into();
         h.address = h.address.trim().trim_end_matches('.').to_ascii_lowercase();
@@ -311,6 +314,10 @@ impl Store {
         {
             return Err("请检查主机名、用户名、地址和端口".into());
         }
+        Ok(h)
+    }
+    pub fn save(&self, h: Host) -> R<String> {
+        let mut h = Self::normalize(h)?;
         let old = if h.id.is_empty() {
             h.id = Uuid::new_v4().to_string();
             None
@@ -531,7 +538,7 @@ mod tests {
         db.0.lock()
             .map_err(err)?
             .execute_batch(
-                &format!("DROP TABLE workspace_layout; ALTER TABLE preferences DROP COLUMN language;
+                &format!("DROP TABLE workspace_item; DROP TABLE workspace_layout; ALTER TABLE preferences DROP COLUMN language;
                      ALTER TABLE preferences DROP COLUMN ui_size;
                      ALTER TABLE preferences DROP COLUMN terminal_size;
                      {}
@@ -696,10 +703,10 @@ mod tests {
                 entry
                     .file_name()
                     .to_string_lossy()
-                    .starts_with("workspace.v4.")
+                    .starts_with(&format!("workspace.v{version}."))
             })
             .collect();
-        assert_eq!(backups.len(), usize::from(version == 4));
+        assert_eq!(backups.len(), 1);
         for entry in backups {
             let backup = Connection::open(entry.path()).map_err(err)?;
             assert_eq!(

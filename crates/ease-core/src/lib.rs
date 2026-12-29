@@ -175,7 +175,8 @@ impl Session {
 
 pub mod editor;
 pub mod operations;
-#[derive(serde::Serialize, serde::Deserialize, PartialEq, Debug)]
+pub mod search;
+#[derive(serde::Serialize, serde::Deserialize, PartialEq, Debug, Clone)]
 pub struct Entry {
     pub name: String,
     pub dir: bool,
@@ -336,30 +337,63 @@ impl Transfer<'_> {
     }
     pub async fn upload(&self, s: &SftpSession, src: &Path, dir: &str, name: &str) -> Result<()> {
         self.check()?;
-        let dst = child(dir, name)?;
-        ensure!(!s.try_exists(&dst).await?, "目标已存在，请另存");
-        let tmp = child(dir, &format!(".ease-{}.part", uuid::Uuid::new_v4()))?;
         let meta = fs::symlink_metadata(src).await?;
         ensure!(meta.is_file(), "只支持普通文件");
         let input = fs::File::open(src).await?;
+        self.upload_source(s, input, meta.len(), dir, name, Some((src, meta)))
+            .await
+    }
+    /// Images stay in memory until confirmed and use the same non-overwriting commit.
+    pub async fn upload_bytes(
+        &self,
+        s: &SftpSession,
+        data: &[u8],
+        dir: &str,
+        name: &str,
+    ) -> Result<()> {
+        self.upload_source(
+            s,
+            std::io::Cursor::new(data),
+            data.len() as u64,
+            dir,
+            name,
+            None,
+        )
+        .await
+    }
+    async fn upload_source(
+        &self,
+        s: &SftpSession,
+        input: impl AsyncRead + AsyncSeek + Unpin,
+        total: u64,
+        dir: &str,
+        name: &str,
+        verify: Option<(&Path, std::fs::Metadata)>,
+    ) -> Result<()> {
+        self.check()?;
+        let dst = child(dir, name)?;
+        ensure!(!s.try_exists(&dst).await?, "目标已存在，请另存");
+        let tmp = child(dir, &format!(".ease-{}.part", uuid::Uuid::new_v4()))?;
         let mut flags = OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE;
         if self.pause.is_some() {
             flags |= OpenFlags::READ;
         }
         let mut out = s.open_with_flags(&tmp, flags).await?;
         let result = async {
-            let data = self.copy(input, &mut out, meta.len()).await;
+            let data = self.copy(input, &mut out, total).await;
             timeout(IO_LIMIT, out.shutdown())
                 .await
                 .context("文件读写超时")??;
             data?;
-            let after = fs::symlink_metadata(src).await?;
+            if let Some((src, meta)) = verify {
+                let after = fs::symlink_metadata(src).await?;
+                ensure!(
+                    after.len() == meta.len() && after.modified()? == meta.modified()?,
+                    "源已变化"
+                );
+            }
             ensure!(
-                after.len() == meta.len() && after.modified()? == meta.modified()?,
-                "源已变化"
-            );
-            ensure!(
-                s.metadata(&tmp).await?.size == Some(meta.len()),
+                s.metadata(&tmp).await?.size == Some(total),
                 "临时文件长度异常"
             );
             self.check()?;
@@ -372,7 +406,7 @@ impl Transfer<'_> {
                 bail!("服务器不支持无覆盖硬链接提交")
             }
             ensure!(
-                s.symlink_metadata(&dst).await.context("结果待核对")?.size == Some(meta.len()),
+                s.symlink_metadata(&dst).await.context("结果待核对")?.size == Some(total),
                 "结果待核对"
             );
             Ok(())

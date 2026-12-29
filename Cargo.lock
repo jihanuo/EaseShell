@@ -1195,7 +1195,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "ease-core"
-version = "0.1.0-alpha.2"
+version = "0.2.0-alpha.1"
 dependencies = [
  "anyhow",
  "encoding_rs",
@@ -1210,18 +1210,29 @@ dependencies = [
 
 [[package]]
 name = "easeshell"
-version = "0.1.0-alpha.2"
+version = "0.2.0-alpha.1"
 dependencies = [
+ "ashpd",
+ "base64 0.23.1",
  "ease-core",
+ "gtk",
  "keyring",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "png",
  "rfd",
  "rusqlite",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
+ "tempfile",
  "tokio",
+ "url",
  "uuid",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

@@ -26,6 +26,32 @@ async fn file_actions() -> Result<()> {
         progress: &|_, _| {},
     };
     s.create_dir("/ops").await?;
+    s.create_dir("/find").await?;
+    s.create_dir("/find/nested").await?;
+    let mut sample = s.create("/find/nested/示例文件.txt").await?;
+    sample.write_all(b"test").await?;
+    sample.shutdown().await?;
+    s.create("/find/empty.txt").await?.shutdown().await?;
+    let query = search::Query {
+        root: "/find".into(),
+        pattern: "*.TXT".into(),
+        min: Some(1),
+        max: Some(5),
+    };
+    let mut results = vec![];
+    let report = search::find(&s, &query, &AtomicBool::new(false), |page| {
+        results.extend(page);
+        true
+    })
+    .await?;
+    assert_eq!(report.matches, 1);
+    assert_eq!(results[0].entry.name, "示例文件.txt");
+    assert_eq!(results[0].dir, "/find/nested");
+    let cancelled = search::find(&s, &query, &AtomicBool::new(true), |_| {
+        panic!("no late page")
+    })
+    .await?;
+    assert!(cancelled.cancelled && cancelled.visited == 0);
     let mut c = Change {
         action: Create,
         dir: "/ops".into(),

@@ -1,6 +1,6 @@
 {
   "productName": "EaseShell",
-  "version": "0.1.0-alpha.2",
+  "version": "0.2.0-alpha.1",
   "identifier": "dev.easeshell.client",
   "build": {
     "frontendDist": "../dist",
@@ -21,7 +21,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:"
     }
   },
   "bundle": {

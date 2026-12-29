@@ -13,6 +13,8 @@ pub struct Grant {
     upload: bool,
     issued: Instant,
     target: Option<(String, String, String)>,
+    session: Option<std::sync::Weak<crate::Active>>,
+    image: Option<Arc<Vec<u8>>>,
 }
 #[derive(Clone, Serialize)]
 pub struct Choice {
@@ -21,6 +23,8 @@ pub struct Choice {
     dir: bool,
     size: u64,
     modified: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rejected: Option<String>,
 }
 fn local_name(p: &Path) -> R<String> {
     let n = p
@@ -51,12 +55,23 @@ fn valid(n: &str) -> R<()> {
     }
     Ok(())
 }
-fn inspect(p: &Path) -> R<std::fs::Metadata> {
+pub(crate) fn inspect(p: &Path) -> R<std::fs::Metadata> {
+    if !p.is_absolute()
+        || p.components()
+            .any(|x| matches!(x, std::path::Component::ParentDir))
+    {
+        return Err("文件路径无效".into());
+    }
+    #[cfg(windows)]
+    if !matches!(p.components().next(),Some(std::path::Component::Prefix(prefix)) if matches!(prefix.kind(),std::path::Prefix::Disk(_)|std::path::Prefix::VerbatimDisk(_)))
+    {
+        return Err("请选择本机文件".into());
+    }
     let m = p.symlink_metadata().map_err(err)?;
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
-        if m.file_attributes() & 0x400 != 0 {
+        if m.file_attributes() & (0x400 | 0x1000 | 0x40000 | 0x400000) != 0 {
             return Err("跳过重解析点".into());
         }
     }
@@ -65,30 +80,57 @@ fn inspect(p: &Path) -> R<std::fs::Metadata> {
     }
     Ok(m)
 }
-fn grant(state: &App, paths: Vec<PathBuf>, upload: bool) -> R<Vec<Choice>> {
-    let mut table = state.grants.lock().map_err(err)?;
-    table.retain(|_, g| g.issued.elapsed() < Duration::from_secs(3600));
+pub(crate) fn grant(state: &App, paths: Vec<PathBuf>, upload: bool) -> R<Vec<Choice>> {
+    if paths.len() > 4096 {
+        return Err("一次最多选择 4096 项".into());
+    }
     let mut items = Vec::new();
+    let mut issued = Vec::new();
     for path in paths {
-        let name = if upload {
-            local_name(&path)?
+        let (name, meta) = if upload {
+            match local_name(&path).and_then(|name| inspect(&path).map(|meta| (name, Some(meta)))) {
+                Ok(item) => item,
+                Err(e) => {
+                    items.push(Choice {
+                        token: String::new(),
+                        name: path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned(),
+                        dir: false,
+                        size: 0,
+                        modified: None,
+                        rejected: Some(e),
+                    });
+                    continue;
+                }
+            }
         } else {
-            path.to_string_lossy().into_owned()
+            (
+                path.file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy()
+                    .into_owned(),
+                None,
+            )
         };
-        let meta = if upload { Some(inspect(&path)?) } else { None };
         let token = uuid::Uuid::new_v4().to_string();
-        table.insert(
+        issued.push((
             token.clone(),
             Grant {
                 path,
                 upload,
                 issued: Instant::now(),
                 target: None,
+                session: None,
+                image: None,
             },
-        );
+        ));
         items.push(Choice {
             token,
             name,
+            rejected: None,
             dir: meta.as_ref().is_some_and(|m| m.is_dir()),
             modified: meta
                 .as_ref()
@@ -98,7 +140,47 @@ fn grant(state: &App, paths: Vec<PathBuf>, upload: bool) -> R<Vec<Choice>> {
             size: meta.map_or(0, |m| m.len()),
         });
     }
+    let mut table = state.grants.lock().map_err(err)?;
+    table.retain(|_, g| g.issued.elapsed() < Duration::from_secs(3600));
+    table.extend(issued);
     Ok(items)
+}
+
+pub(crate) fn picture(state: &App, bytes: Vec<u8>) -> R<Choice> {
+    let token = uuid::Uuid::new_v4().to_string();
+    let name = format!("screenshot-{}.png", &token[..8]);
+    let size = bytes.len() as u64;
+    let mut table = state.grants.lock().map_err(err)?;
+    table.retain(|_, g| g.issued.elapsed() < Duration::from_secs(3600));
+    if table
+        .values()
+        .filter_map(|g| g.image.as_ref())
+        .map(|v| v.len())
+        .sum::<usize>()
+        + bytes.len()
+        > 64 * 1024 * 1024
+    {
+        return Err("请先完成当前图片传输".into());
+    }
+    table.insert(
+        token.clone(),
+        Grant {
+            path: PathBuf::new(),
+            upload: true,
+            issued: Instant::now(),
+            target: None,
+            session: None,
+            image: Some(Arc::new(bytes)),
+        },
+    );
+    Ok(Choice {
+        token,
+        name,
+        dir: false,
+        size,
+        modified: None,
+        rejected: None,
+    })
 }
 pub fn drag(window: &tauri::Window, state: &App, e: &tauri::DragDropEvent) {
     let (pos, paths) = match e {
@@ -125,15 +207,6 @@ pub async fn drop_target(state: State<'_, App>, count: usize) -> R<Vec<Choice>> 
     }
     let folder = crate::desktop::destination().await?;
     grant(&state, vec![folder; count], false)
-}
-#[cfg(windows)]
-#[tauri::command]
-pub fn paste_files(window: tauri::Window, state: State<App>) -> R<Vec<Choice>> {
-    grant(
-        &state,
-        crate::desktop::pasted(window.hwnd().map_err(err)?)?,
-        true,
-    )
 }
 #[tauri::command]
 pub async fn choose(
@@ -290,7 +363,56 @@ pub fn control_transfer(state: State<App>, token: String, action: String) -> R<(
 }
 type Progress = Channel<(u64, u64, &'static str)>;
 #[tauri::command]
+pub fn bind_transfers(state: State<App>, id: String, requests: Vec<Request>) -> R<()> {
+    bind(&state, &id, &requests)
+}
+fn bind(state: &App, id: &str, requests: &[Request]) -> R<()> {
+    if !(1..=4096).contains(&requests.len()) {
+        return Err("请选择 1 至 4096 项".into());
+    }
+    let active = state.get(id)?;
+    let mut table = state.grants.lock().map_err(err)?;
+    let mut tokens = std::collections::HashSet::new();
+    for r in requests {
+        if r.id != id
+            || !r.dir.starts_with('/')
+            || r.dir.contains(char::is_control)
+            || !tokens.insert(&r.token)
+        {
+            return Err("目标已变化，请重新选择文件".into());
+        }
+        valid(&r.name)?;
+        let g = table.get(&r.token).ok_or("授权已失效")?;
+        if g.target.is_some() || g.issued.elapsed() > Duration::from_secs(3600) {
+            return Err("授权已使用".into());
+        }
+        if g.image.is_some() && !r.name.to_ascii_lowercase().ends_with(".png") {
+            return Err("请使用 PNG 文件名".into());
+        }
+        if let Some(session) = &g.session {
+            if !session.ptr_eq(&Arc::downgrade(&active)) {
+                return Err("连接已失效".into());
+            }
+        }
+    }
+    for r in requests {
+        let g = table.get_mut(&r.token).ok_or("授权已失效")?;
+        g.target = Some((id.to_owned(), r.dir.clone(), r.name.clone()));
+        g.session = Some(Arc::downgrade(&active));
+    }
+    Ok(())
+}
+#[tauri::command]
 pub async fn transfer(state: State<'_, App>, req: Request, progress: Progress) -> R<Receipt> {
+    if !state
+        .grants
+        .lock()
+        .map_err(err)?
+        .get(&req.token)
+        .is_some_and(|g| g.target.is_some())
+    {
+        return Err("授权已失效".into());
+    }
     run(&state, req, progress).await
 }
 async fn run(state: &App, req: Request, progress: Progress) -> R<Receipt> {
@@ -299,6 +421,14 @@ async fn run(state: &App, req: Request, progress: Progress) -> R<Receipt> {
     let g = {
         let mut grants = state.grants.lock().map_err(err)?;
         let grant = grants.get_mut(&req.token).ok_or("授权已失效")?;
+        let session = Arc::downgrade(&a);
+        if !grant
+            .session
+            .get_or_insert_with(|| session.clone())
+            .ptr_eq(&session)
+        {
+            return Err("连接已失效".into());
+        }
         let target = (req.id.clone(), req.dir.clone(), req.name.clone());
         if grant.target.get_or_insert_with(|| target.clone()) != &target {
             return Err("目标已变化，请重新选择文件".into());
@@ -391,49 +521,100 @@ async fn run(state: &App, req: Request, progress: Progress) -> R<Receipt> {
             name = format!("{stem} ({i}){ext}");
             i += 1;
         }
+        if let Some(image) = g.image {
+            job.upload_bytes(&s, &image, &req.dir, &name)
+                .await
+                .map_err(err)?;
+            let _ = s.close().await;
+            return Ok(Receipt {
+                name,
+                count: 1,
+                skipped: false,
+            });
+        }
         let local = if g.upload { g.path } else { g.path.join(&name) };
         let top = if g.upload { name.clone() } else { req.name };
         let mut stack = vec![(local, req.dir, top)];
         let mut count = 0;
+        let mut errors = 0;
+        let mut first = None;
+        let mut failed = |reason: String| {
+            errors += 1;
+            if first.is_none() {
+                first = Some(reason)
+            }
+        };
         while let Some((local, parent, leaf)) = stack.pop() {
             if stop.load(std::sync::atomic::Ordering::Relaxed) {
                 return Err("传输已取消".into());
             }
-            let remote = child(&parent, &leaf).map_err(err)?;
-            if g.upload {
-                if inspect(&local)?.is_dir() {
-                    s.create_dir(&remote).await.map_err(err)?;
-                    for item in local.read_dir().map_err(err)? {
-                        let p = item.map_err(err)?.path();
-                        let n = local_name(&p)?;
-                        stack.push((p, remote.clone(), n))
-                    }
-                } else {
-                    job.upload(&s, &local, &parent, &leaf).await.map_err(err)?;
-                    count += 1;
-                }
-            } else {
-                // Unix file types are mutually exclusive. Check the complete type
-                // on every step, even if the directory listing called this a file.
-                let kind = s.symlink_metadata(&remote).await.map_err(err)?.file_type();
-                if kind.is_dir() {
-                    for item in ease_core::list(&s, &remote).await.map_err(err)? {
-                        valid(&item.name)?;
-                        if !item.dir && !item.regular {
-                            return Err("不支持链接或特殊文件".into());
+            let item: R<()> = async {
+                let remote = child(&parent, &leaf).map_err(err)?;
+                if g.upload {
+                    if inspect(&local)?.is_dir() {
+                        s.create_dir(&remote).await.map_err(err)?;
+                        for item in local.read_dir().map_err(err)? {
+                            let p = match item {
+                                Ok(i) => i.path(),
+                                Err(e) => {
+                                    failed(err(e));
+                                    continue;
+                                }
+                            };
+                            match local_name(&p) {
+                                Ok(n) => stack.push((p, remote.clone(), n)),
+                                Err(e) => failed(e),
+                            }
                         }
-                        stack.push((local.join(&item.name), remote.clone(), item.name))
+                    } else {
+                        job.upload(&s, &local, &parent, &leaf).await.map_err(err)?;
+                        count += 1;
                     }
-                    std::fs::create_dir(&local).map_err(err)?;
-                } else if kind.is_file() {
-                    job.download(&s, &remote, &local).await.map_err(err)?;
-                    count += 1
                 } else {
-                    return Err("不支持链接或特殊文件".into());
+                    // Unix file types are mutually exclusive. Check the complete type
+                    // on every step, even if the directory listing called this a file.
+                    let kind = s.symlink_metadata(&remote).await.map_err(err)?.file_type();
+                    if kind.is_dir() {
+                        let children = ease_core::list(&s, &remote).await.map_err(err)?;
+                        std::fs::create_dir(&local).map_err(err)?;
+                        for item in children {
+                            if let Err(e) = valid(&item.name) {
+                                failed(e);
+                                continue;
+                            }
+                            if !item.dir && !item.regular {
+                                failed("不支持链接或特殊文件".into());
+                                continue;
+                            }
+                            stack.push((local.join(&item.name), remote.clone(), item.name))
+                        }
+                    } else if kind.is_file() {
+                        job.download(&s, &remote, &local).await.map_err(err)?;
+                        count += 1
+                    } else {
+                        return Err("不支持链接或特殊文件".into());
+                    }
                 }
+                Ok(())
+            }
+            .await;
+            if let Err(reason) = item {
+                if reason.contains("核对") || reason.contains("取消") || a.ssh.is_closed() {
+                    return Err(reason);
+                }
+                failed(reason);
             }
         }
         let _ = s.close().await;
+        if let Some(reason) = first {
+            if count == 0 && errors == 1 {
+                return Err(reason);
+            }
+            return Err(format!(
+                "部分完成 · {count} / {} · {reason}",
+                count + errors
+            ));
+        }
         Ok(Receipt {
             name,
             count,
@@ -452,7 +633,11 @@ async fn run(state: &App, req: Request, progress: Progress) -> R<Receipt> {
                 .insert(token, path.join(&receipt.name));
         }
     } else if let Err(reason) = &result {
-        if !reason.contains("核对") && !reason.contains("取消") {
+        if !reason.contains("核对")
+            && !reason.contains("取消")
+            && !reason.starts_with("部分完成")
+            && retry_grant.image.is_none()
+        {
             state.grants.lock().map_err(err)?.insert(token, retry_grant);
         }
     }
@@ -516,6 +701,28 @@ mod tests {
                 println!("Native shell target and real SFTP download verified");
             }
         }
+        // A clipboard image has no source path or persistent local copy.
+        let img = picture(&state, b"sample image bytes".to_vec())?;
+        let req = Request {
+            id: "id".into(),
+            dir: "/".into(),
+            name: "截图.png".into(),
+            token: img.token,
+            skip: false,
+        };
+        assert!(bind(&state, "id", &[req.clone(), req.clone()]).is_err());
+        bind(&state, "id", std::slice::from_ref(&req))?;
+        assert!(bind(&state, "id", std::slice::from_ref(&req)).is_err());
+        let mut changed = req.clone();
+        changed.dir = "/somewhere".into();
+        assert!(run(&state, changed, Channel::new(|_| Ok(())))
+            .await
+            .is_err());
+        run(&state, req, Channel::new(|_| Ok(()))).await?;
+        assert_eq!(
+            std::fs::read(root.join("remote/截图.png")).map_err(err)?,
+            b"sample image bytes"
+        );
         let original = src.join("带 空格'文件.txt");
         std::fs::write(&original, b"abc").map_err(err)?;
         let item = grant(&state, vec![original.clone()], true)?.remove(0);
@@ -614,6 +821,7 @@ mod tests {
         std::fs::write(&marker, []).map_err(err)?;
         std::fs::create_dir(remote.join("linked")).map_err(err)?;
         std::fs::write(remote.join("linked").join("alias"), b"x").map_err(err)?;
+        std::fs::write(remote.join("linked").join("plain.txt"), b"y").map_err(err)?;
         let download = Request {
             id: "id".into(),
             dir: "/".into(),
@@ -626,6 +834,8 @@ mod tests {
             .unwrap_err();
         std::fs::remove_file(marker).map_err(err)?;
         assert!(failure.contains("不支持链接"), "{failure}");
+        assert!(failure.starts_with("部分完成"), "{failure}");
+        assert!(out.join("linked").join("plain.txt").is_file());
         assert!(!out.join("linked").join("alias").exists());
         assert!(!state
             .downloads
