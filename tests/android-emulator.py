@@ -235,3 +235,11 @@ except Exception:
     crash = adb('logcat', '-b', 'crash', '-d')
     print(crash[-1800:])
     raise
+finally:
+    # Close this disposable client's sessions before the parent fixture joins
+    # the SSH listeners. No user Android device can run this driver.
+    for args in [('shell', 'am', 'force-stop', app), ('reverse', '--remove', 'tcp:24022')]:
+        try:
+            adb(*args, timeout=8)
+        except subprocess.SubprocessError:
+            print('AVD session already closed or unavailable')

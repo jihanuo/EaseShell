@@ -496,15 +496,31 @@ impl Transfer<'_> {
     pub async fn download(&self, s: &SftpSession, src: &str, dst: &Path) -> Result<()> {
         self.check()?;
         ensure!(!dst.try_exists()?, "本地目标已存在，请另存");
+        let tmp = dst.with_file_name(format!(".ease-{}.part", uuid::Uuid::new_v4()));
+        self.receive(s, src, &tmp, Some(dst)).await
+    }
+    /// Receive a fresh, private staging file owned by the caller. Only publish
+    /// it to a document provider after this method returns success. The caller
+    /// owns the enclosing temporary directory and removes it after the handoff.
+    pub async fn stage_download(&self, s: &SftpSession, src: &str, cache: &Path) -> Result<()> {
+        self.receive(s, src, cache, None).await
+    }
+    async fn receive(
+        &self,
+        s: &SftpSession,
+        src: &str,
+        tmp: &Path,
+        publish: Option<&Path>,
+    ) -> Result<()> {
+        self.check()?;
         let meta = operations::checked(s, src, false).await?;
         let total = meta.size.context("缺少文件大小")?;
         let mut input = s.open(src).await?;
-        let tmp = dst.with_file_name(format!(".ease-{}.part", uuid::Uuid::new_v4()));
         let mut output = fs::OpenOptions::new()
             .read(self.pause.is_some())
             .write(true)
             .create_new(true)
-            .open(&tmp)
+            .open(tmp)
             .await?;
         let result = async {
             self.copy(&mut input, &mut output, total).await?;
@@ -518,20 +534,26 @@ impl Transfer<'_> {
                 "远程源已变化"
             );
             self.check()?;
-            fs::hard_link(&tmp, dst)
-                .await
-                .context("无法无覆盖提交，请检查重名与文件系统支持")?;
-            ensure!(
-                fs::metadata(dst).await.context("结果待核对")?.len() == total,
-                "结果待核对"
-            );
+            if let Some(dst) = publish {
+                fs::hard_link(tmp, dst)
+                    .await
+                    .context("无法无覆盖提交，请检查重名与文件系统支持")?;
+                ensure!(
+                    fs::metadata(dst).await.context("结果待核对")?.len() == total,
+                    "结果待核对"
+                );
+            } else {
+                ensure!(output.metadata().await?.len() == total, "结果待核对");
+            }
             Ok(())
         }
         .await;
         drop(output);
-        fs::remove_file(&tmp)
-            .await
-            .context("请核对目标，本地临时文件可能残留")?;
+        if publish.is_some() || result.is_err() {
+            fs::remove_file(tmp)
+                .await
+                .context("请核对目标，本地临时文件可能残留")?;
+        }
         result
     }
 }

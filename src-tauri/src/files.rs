@@ -474,6 +474,9 @@ pub async fn transfer(
             .cloned()
             .ok_or("授权已失效")?;
         let temp = g.document.ok_or("授权已失效")?;
+        if !g.upload && g.path != temp.path() {
+            return Err("授权已失效".into());
+        }
         let marker = docs.begin()?;
         let token = req.token.clone();
         let mut result = run(&state, req, progress.clone()).await;
@@ -676,6 +679,11 @@ async fn run(state: &App, req: Request, progress: Progress) -> R<Receipt> {
                             stack.push((local.join(&item.name), remote.clone(), item.name))
                         }
                     } else if kind.is_file() {
+                        // Android's fresh app-private directory is already a staging
+                        // area. Only the system picker can publish the checked file.
+                        #[cfg(target_os = "android")]
+                        job.stage_download(&s, &remote, &local).await.map_err(err)?;
+                        #[cfg(not(target_os = "android"))]
                         job.download(&s, &remote, &local).await.map_err(err)?;
                         count += 1
                     } else {

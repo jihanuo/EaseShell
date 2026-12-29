@@ -370,6 +370,18 @@ async fn run() -> Result<()> {
             .await
             .is_err());
         assert_eq!(std::fs::read(&dest)?, data);
+        let staged = root.join("document-cache");
+        transfer
+            .stage_download(&s, &child(&dir, name)?, &staged)
+            .await?;
+        assert_eq!(std::fs::read(&staged)?, data);
+        std::fs::write(&staged, b"existing")?;
+        assert!(transfer
+            .stage_download(&s, &child(&dir, name)?, &staged)
+            .await
+            .is_err());
+        assert_eq!(std::fs::read(&staged)?, b"existing");
+        std::fs::remove_file(staged)?;
     }
     let other = Session::login(
         host,
