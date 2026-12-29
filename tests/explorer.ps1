@@ -65,7 +65,10 @@ function Get-RemoteFixtureRow($name) {
     Write-Host "$name row $r"
     return @([int]($r.Left+54),[int]($r.Top+$r.Height/2))
 }
-$localView=Join-Path $env:EASE_TMP 'Explorer Exchange'
+# Runner Temp may be an 8.3 path. Use a fresh name and compare both the
+# folder name and the fixture bytes in Explorer's canonical (long) path.
+$marker='EaseTest-'+[Guid]::NewGuid().ToString('N')
+$localView=Join-Path $env:EASE_TMP $marker
 New-Item -ItemType Directory -Path $localView | Out-Null
 $inputFile=Join-Path $localView 'local-drag.txt'
 [IO.File]::WriteAllBytes($inputFile,[byte[]](240,159,147,132,13,10,0,254))
@@ -82,14 +85,21 @@ $view=$null
 try {
     $null=[EaseGesture]::MoveWindow($hwnd,0,0,800,$height,$true)
     $explorer.Explore($localView)
-    for($i=0;$i -lt 50;$i++) {
+    for($i=0;$i -lt 90;$i++) {
         Start-Sleep -Milliseconds 240
         $view=$explorer.Windows() | Where-Object {
-            $_.HWND -notin $before -and $_.Document.Folder.Self.Path -eq $localView
+            $_.HWND -notin $before -and $_.Document.Folder.Self.Path -like "*\$marker"
         } | Select-Object -First 1
         if($view){break}
+        if($i -eq 36){$explorer.Open($localView)}
     }
-    if(!$view){throw 'Test Explorer folder unavailable'}
+    if(!$view){
+        Write-Host "Shell window count $($explorer.Windows().Count)"
+        Get-Process -Name explorer -ErrorAction SilentlyContinue | ForEach-Object {Write-Host "Shell process $($_.SessionId) $($_.MainWindowHandle)"}
+        throw 'Test Explorer folder unavailable'
+    }
+    $localView=$view.Document.Folder.Self.Path
+    Assert-LocalTransfer $inputFile $localView
     $eh=[IntPtr]$view.HWND
     $null=[EaseWindowState]::ShowWindowAsync($eh,9)
     Start-Sleep -Milliseconds 400

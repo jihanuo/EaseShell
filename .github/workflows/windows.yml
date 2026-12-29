@@ -144,6 +144,8 @@ jobs:
           EASE_DISPOSABLE_DESKTOP: '1'
           EASE_WINDOW_EXCHANGE: '1'
           EASE_EXPLORER_GESTURES: ${{ inputs.suite == 'win-files' && '1' || '0' }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: python tests/loopback.py powershell.exe -STA -NoProfile -ExecutionPolicy RemoteSigned -File tests/window.ps1
   desktop:
     if: inputs.suite != 'android' && inputs.suite != 'emulator' && inputs.suite != 'win-files'
