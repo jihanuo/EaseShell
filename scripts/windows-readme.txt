@@ -2,7 +2,9 @@ EaseShell v0.2.1  |  Windows x64
 https://github.com/jihanuo/EaseShell
 
 开发预览版，未签名。请先在测试主机试用。
-解压整个 ZIP 到可写目录，保留同目录下的 DLL，双击 easeshell.exe。
+安装版请退出旧程序后运行 Setup.exe，在系统设置中卸载。默认保留工作区。
+便携版请解压整个 ZIP，保留 DLL，使用 easeshell.exe --portable 启动。
+设置 → 关于与更新可检查新版。启动检查默认关闭。请先保存文件并断开会话。
 需要 Microsoft Edge WebView2 Runtime。
 
 添加主机或导入 OpenSSH 配置。可以直接粘贴 alex@server.example:22。
@@ -31,8 +33,10 @@ Ctrl S        保存编辑中的文件
 升级时会在本地备份原数据库。使用更早的旧名称开发版时，需重新输入凭据。
 
 Unsigned development preview. Try it on a test host first.
-Extract the full ZIP to a writable directory. Keep the DLLs next to easeshell.exe
-and start the executable. Microsoft Edge WebView2 Runtime is required.
+Close the old app and run Setup.exe. Uninstall from Windows Settings.
+For ZIP, extract all files and start easeshell.exe --portable.
+Use Settings > About & updates to check for updates. Startup checks are opt-in.
+Microsoft Edge WebView2 Runtime is required.
 Choose Settings at the lower left to switch from Simplified Chinese to English.
 
 Add a host or import an OpenSSH config. Paste alex@server.example:22 and

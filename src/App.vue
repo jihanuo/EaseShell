@@ -143,6 +143,7 @@ import {
 } from './settings'
 const Preferences = defineAsyncComponent(() => import('./Preferences.vue'))
 import { tr, message, countLabel, language, uiSize, terminalSize } from './i18n'
+import { available as nextRelease } from './updates'
 import WindowControls from './WindowControls.vue'
 import ThemePicker from './ThemePicker.vue'
 import { themeId } from './terminalThemes'
@@ -3702,8 +3703,24 @@ onBeforeUnmount(() => {
             <DialogTrigger
               class="ico"
               :aria-label="tr('设置')"
-              :title="tr('设置') + (mac ? '  ⌘,' : '  Ctrl+,')"
-              ><Settings
+              :title="
+                nextRelease
+                  ? tr('关于与更新') + ' · v' + nextRelease
+                  : tr('设置') + (mac ? '  ⌘,' : '  Ctrl+,')
+              "
+              style="position: relative"
+              ><Settings /><span
+                v-if="nextRelease"
+                aria-hidden="true"
+                style="
+                  position: absolute;
+                  top: 1px;
+                  right: 1px;
+                  width: 7px;
+                  height: 7px;
+                  border-radius: 50%;
+                  background: var(--accent);
+                "
             /></DialogTrigger>
             <DialogPortal>
               <DialogContent

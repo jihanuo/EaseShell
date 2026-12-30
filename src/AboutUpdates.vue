@@ -49,13 +49,13 @@ onMounted(async () => {
       <div class="pref-row">
         <span role="status"
           >{{ labels[phase]?.[language === 'en' ? 1 : 0] || en('版本更新', 'Software updates') }}
-          {{ available ? 'v' + available : '' }}</span
+          {{ phase === 'available' ? 'v' + available : '' }}</span
         >
         <button class="pref-cta" :disabled="['checking', 'installing'].includes(phase)" @click="manual">
           <RefreshCw :size="15" />{{ en('检查更新', 'Check for updates') }}
         </button>
       </div>
-      <div v-if="available && phase !== 'installing'" class="pref-row">
+      <div v-if="available && phase === 'available'" class="pref-row">
         <template v-if="mode === 'installed'"
           ><span>{{
             en(
@@ -83,10 +83,9 @@ onMounted(async () => {
           role="switch"
           :aria-label="en('启动时检查更新', 'Check on startup')"
           :aria-checked="automatic"
-          class="release-toggle"
           @click="toggle"
         >
-          <i />
+          <span />
         </button>
       </div>
     </template>
@@ -136,29 +135,16 @@ onMounted(async () => {
   align-items: center;
   white-space: nowrap;
 }
-.release-toggle {
+.release-panel button.pref-cta {
+  background: var(--wash);
+  border-radius: 5px;
+  padding: 8px 12px;
+}
+.release-panel button.pref-cta:hover {
   background: var(--edge);
-  border-radius: 20px;
-  width: 38px;
-  height: 22px;
-  padding: 3px;
-  flex: none;
 }
-.release-toggle i {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: white;
-  display: block;
-}
-.release-toggle[aria-checked='true'],
 .release-dot {
   background: var(--accent);
-}
-.release-toggle[aria-checked='true'] i {
-  margin-left: auto;
-}
-.release-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;

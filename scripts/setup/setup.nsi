@@ -5,6 +5,7 @@ SetCompressor /SOLID lzma
 !include MUI2.nsh
 !include LogicLib.nsh
 !include FileFunc.nsh
+!include WordFunc.nsh
 !include nsDialogs.nsh
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\EaseShell"
 !define PS "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
@@ -55,6 +56,8 @@ LangString WipeOpt 1033 "Also delete the local workspace database and its backup
 LangString WipeOpt 2052 "同时删除本机工作区数据库和备份"
 LangString Busy 1033 "Exit EaseShell before continuing."
 LangString Busy 2052 "请先退出 EaseShell，再继续操作。"
+LangString Newer 1033 "A newer version of EaseShell is already installed."
+LangString Newer 2052 "本机已安装更高版本的 EaseShell。"
 LangString BadFolder 1033 "Choose an empty local folder or the existing EaseShell installation."
 LangString BadFolder 2052 "请选择空的本地目录，或原 EaseShell 安装目录。"
 LangString Runtime 1033 "Install Microsoft Edge WebView2 Runtime and try again."
@@ -68,6 +71,13 @@ Function .onInit
   StrCpy $menu 1
   StrCpy $path 0
   ${If} $previous != ""
+    ReadRegStr $0 HKCU "${KEY}" DisplayVersion
+    ${VersionCompare} "$0" "${VER}" $1
+    ${If} $1 == 1
+      MessageBox MB_ICONSTOP|MB_OK "$(Newer)" /SD IDOK
+      SetErrorLevel 17
+      Abort
+    ${EndIf}
     StrCpy $INSTDIR $previous
     ReadRegDWORD $desk HKCU "${KEY}" Desktop
     ReadRegDWORD $menu HKCU "${KEY}" Menu
@@ -153,7 +163,8 @@ FunctionEnd
 !macroend
 !macro CheckClosed
   ${If} ${FileExists} "$INSTDIR\easeshell.exe"
-    System::Call 'kernel32::CreateFileW(w "$INSTDIR\easeshell.exe",i 0x40000000,i 0,p 0,i 3,i 0,p 0)p.r8'
+    StrCpy $9 "$INSTDIR\easeshell.exe"
+    System::Call 'kernel32::CreateFileW(w r9,i 0x40000000,i 0,p 0,i 3,i 0,p 0)p.r8'
     ${If} $8 == -1
       !insertmacro Fail Busy
     ${EndIf}
@@ -198,6 +209,9 @@ Section
     FindClose $0
   ${EndIf}
   ${If} $updating == 1
+    ${If} $previous == ""
+      !insertmacro Fail BadFolder
+    ${EndIf}
     Sleep 1500
   ${EndIf}
   !insertmacro CheckClosed

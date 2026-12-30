@@ -34,6 +34,8 @@ Set-Content -LiteralPath $db -Value 'fixture'
 $hold=[IO.File]::OpenRead($exe)
 try{Run-Package $setup '/S' $true}finally{$hold.Dispose()}
 Set-Content -LiteralPath (Join-Path $dir 'keep.txt') -Value 'foreign'
+Set-ItemProperty $key DisplayVersion '99.0.0'
+Run-Package $setup '/S' $true
 Set-ItemProperty $key DisplayVersion '0.2.0'
 Run-Package $setup '/S'
 if((Get-ItemPropertyValue $key DisplayVersion) -ne $version -or (Get-Content $db) -ne 'fixture'){throw 'Upgrade failed'}

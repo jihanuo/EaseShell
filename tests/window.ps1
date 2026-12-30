@@ -271,6 +271,22 @@ public static class EaseWindowState {
  if(!(Get-Elements | Where-Object {$_.Current.Name -like '*welcome.txt*'})){throw 'SFTP lost after terminal close'}
  Invoke-Button '断开连接'
  Open-EaseSettings '设置'
+ if($Archive){
+   Invoke-Button '关于与更新'
+   $null=Find-Element '检查更新' 'Button'
+   if(!(Get-Elements | Where-Object {$_.Current.Name -like '*Windows ZIP*'})){throw 'Expected portable updates'}
+   if($env:EASE_VERIFY_FEED -eq '1'){
+     Invoke-Button '检查更新'
+     for($i=0;$i -lt 65;$i++){
+       if(Get-Elements | Where-Object {$_.Current.Name -like '*已是最新版本*'}){break}
+       Start-Sleep -Milliseconds 750
+     }
+     if($i -eq 65){throw 'No matching update feed'}
+     Write-Host 'Native updater checked the public version feed'
+   }
+   Invoke-Button '通用'
+   Write-Host 'Packaged About page and ZIP mode verified'
+ }
  $null=Find-Element 'English' 'Button'
  (Find-Element 'English' 'Button').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
  Invoke-Button 'Increase interface size'

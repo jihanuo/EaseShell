@@ -55,6 +55,16 @@
   mockIPC(
     async (cmd, a) => {
       switch (cmd) {
+        case 'release_info':
+          if (a.action === 'mode') return window.installMode || 'installed'
+          if (a.action === 'install') {
+            window.updateTarget = a.expected
+            throw 'busy'
+          }
+          return window.nextRelease || ''
+        case 'release_link':
+          window.releaseLink = a.page
+          return
         case 'exchange_capabilities':
           return {
             platform: 'windows',

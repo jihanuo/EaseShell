@@ -2,7 +2,14 @@ import { ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 export const available = ref(''),
   phase = ref(''),
-  automatic = ref(localStorage.getItem('ease-auto-update') === 'yes')
+  automatic = ref(enabled())
+export function enabled() {
+  try {
+    return localStorage.getItem('ease-auto-update') === 'yes'
+  } catch {
+    return false
+  }
+}
 export const mode = ref(navigator.platform.startsWith('Win') ? '' : 'other')
 export function toggle() {
   try {
