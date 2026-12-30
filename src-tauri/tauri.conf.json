@@ -1,6 +1,6 @@
 {
   "productName": "EaseShell",
-  "version": "0.2.0-alpha.1",
+  "version": "0.2.1",
   "identifier": "dev.easeshell.client",
   "build": {
     "frontendDist": "../dist",
@@ -22,6 +22,14 @@
     ],
     "security": {
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI5QjVGN0RENzU3RjFDNUQKUldSZEhIOTEzZmUxdWRKS1NBMExxQ2R4c0x4c0JYSEVXcVlRNDVhQjV6bng0cHdFY3ZXc1FGK3AK",
+      "endpoints": ["https://jihanuo.github.io/EaseShell/latest.json"],
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
     }
   },
   "bundle": {

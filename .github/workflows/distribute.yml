@@ -1,0 +1,52 @@
+name: Windows distribution
+on:
+  workflow_dispatch:
+  push:
+    branches: [distribution-check]
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  shell-test:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exercise installer with pinned legacy payload
+        run: |
+          $version=(Get-Content package.json -Raw|ConvertFrom-Json).version
+          New-Item -ItemType Directory -Path artifacts | Out-Null
+          $zip="artifacts/EaseShell-v$version-windows-x64.zip"
+          Invoke-WebRequest 'https://github.com/jihanuo/EaseShell/releases/download/v0.2.0-alpha.1/EaseShell-v0.2.0-alpha.1-windows-x64.zip' -OutFile $zip
+          if((Get-FileHash $zip).Hash -ne 'b0b40963f2b918970f7b3f620b243f43013ff6ac9f638c28d6880aab49f5e774'){throw 'Unexpected test payload'}
+          python scripts/setup/build.py
+          if($LASTEXITCODE){throw 'Installer build failed'}
+          ./tests/installer.ps1
+  installer:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: '1.98.1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.24.0'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: rustup toolchain install 1.98.1 --profile minimal --component rust-docs
+      - run: npm ci --ignore-scripts
+      - run: python scripts/package.py
+      - run: python scripts/setup/build.py
+      - run: ./tests/installer.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-x64-unsigned
+          path: artifacts/*
+          retention-days: 7
+          if-no-files-found: error

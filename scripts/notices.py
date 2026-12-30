@@ -72,7 +72,7 @@ def collect(target, llvm=None):
                 files = [SUPPLEMENT / "webview2-rs.txt"]
             elif name in ("alloc-stdlib", "delegate"):
                 files = [SUPPLEMENT / (name + ".txt")]
-            elif crate["license"] == "Apache-2.0":
+            elif crate["license"] == "Apache-2.0" or (name in ("tauri-plugin","tauri-plugin-updater") and crate["license"]=="Apache-2.0 OR MIT"):
                 files = [paths["encoding_rs"] / "LICENSE-APACHE"]
             elif crate["license"] == "MPL-2.0":
                 files = [paths["cssparser"] / "LICENSE"]

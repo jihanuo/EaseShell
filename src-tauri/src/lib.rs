@@ -8,6 +8,7 @@ mod import;
 mod library;
 mod storage;
 mod terminal;
+mod updates;
 use ease_core::{Authentication, Entry, Session};
 use std::{
     collections::HashMap,
@@ -569,6 +570,8 @@ pub fn run() {
         context
     };
     let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(documents::init());
     builder
@@ -629,6 +632,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            updates::release_info,
+            updates::release_link,
             read_document,
             save_document,
             editor_dirty,

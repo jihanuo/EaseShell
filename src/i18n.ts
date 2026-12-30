@@ -7,6 +7,7 @@ export const terminalSize = ref(16)
 // Chinese strings double as the source catalogue. Dynamic names and paths are
 // inserted after translation, never looked up as UI messages.
 const english = {
+  关于与更新: 'About & updates',
   连接与会话: 'Connections',
   默认认证方式: 'Default authentication',
   '用于新建主机和快速连接，已保存的主机保持原设置。':

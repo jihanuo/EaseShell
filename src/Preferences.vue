@@ -7,6 +7,7 @@ import {
   CircleAlert,
   FileUp,
   Keyboard,
+  Info,
   Library,
   Minus,
   Monitor,
@@ -24,6 +25,8 @@ import { behavior, dark, fontFamily, saveFailures, terminalTheme } from './setti
 import { refs, settingPages, resetPage, searchSettings, isChanged, shortcuts, type Row } from './settingRows'
 import { terminalScheme } from './terminalThemes'
 import WindowControls from './WindowControls.vue'
+import AboutUpdates from './AboutUpdates.vue'
+import { available } from './updates'
 import './preferences.css'
 
 const props = defineProps<{ mobile?: boolean; frame?: boolean; exportFiles?: boolean; notice?: string }>()
@@ -44,7 +47,20 @@ const body = ref<HTMLElement>()
 const search = computed(() => query.value.trim())
 const overview = computed(() => props.mobile && !active.value && !search.value)
 const page = computed(() => pages.find((p) => p.id === active.value))
-const categories = props.mobile ? pages : [...pages, { id: 'keys', title: '快捷键' as const, icon: Keyboard }]
+const categories = props.mobile
+  ? pages
+  : [
+      ...pages,
+      { id: 'keys', title: '快捷键' as const, icon: Keyboard },
+      { id: 'about', title: '关于与更新' as const, icon: Info },
+    ]
+const about = computed(
+  () =>
+    !props.mobile &&
+    (search.value
+      ? /更新|版本|关于|反馈|许可|update|about|license|github|version|feedback/i.test(search.value)
+      : active.value === 'about'),
+)
 const title = computed(() =>
   search.value
     ? tr('搜索结果')
@@ -52,7 +68,9 @@ const title = computed(() =>
       ? tr(page.value.title)
       : active.value === 'keys'
         ? tr('快捷键')
-        : tr('设置'),
+        : active.value === 'about'
+          ? tr('关于与更新')
+          : tr('设置'),
 )
 const quick = pages[0].rows.filter((r) => r.key === 'mode' || r.key === 'language')
 const results = computed(() => {
@@ -182,6 +200,7 @@ defineExpose({ back })
           @keydown="navKeys($event, i)"
         >
           <component :is="item.icon" />{{ tr(item.title) }}
+          <span v-if="item.id === 'about' && available" class="release-dot"></span>
         </button>
       </nav>
       <div v-if="!mobile" class="pref-about">
@@ -413,7 +432,8 @@ defineExpose({ back })
             </div>
           </template>
         </section>
-        <div v-if="!results.length && !bindings.length" class="pref-empty" role="status">
+        <AboutUpdates v-if="about" />
+        <div v-if="!about && !results.length && !bindings.length" class="pref-empty" role="status">
           <Search />{{ tr('没有匹配的设置') }}<button @click="clear">{{ tr('清空搜索') }}</button>
         </div>
       </div>
