@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.1](https://github.com/jihanuo/EaseShell/releases/tag/v0.2.1) · 2026-12-30
+
+**Windows x64 开发预览版 · [下载安装包](https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64-Setup.exe) · [免安装 ZIP](https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64.zip)**
+
+- 双击 Setup 为当前用户安装，可选择目录、快捷方式和 PATH。升级前请保存编辑、结束传输并退出旧版。默认工作区沿用原位置，卸载默认保留数据。
+- 在「设置 → 关于与更新」手动检查版本，也可开启启动检查。安装版更新会验证签名。ZIP 用户请完整解压到新目录，使用 `--portable` 时请先备份并复制 EaseShellData，工作区不会自动合并。
+- 暂无 Windows Authenticode 签名，系统可能显示未知发布者。请核对 SHA256SUMS.txt。更新签名仅供应用验证。
+
+**Windows x64 preview · [Setup](https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64-Setup.exe) · [ZIP](https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64.zip)**
+
+Close the old app before installing. Setup installs for your account and keeps the default workspace on upgrade and uninstall. Check for updates in Settings or opt in to checks at launch. Installed copies verify signed updates. For ZIP upgrades, extract to a new folder and copy your backed-up EaseShellData if using `--portable`. No Authenticode certificate is included. Windows may show an unknown publisher.
+
 ## [0.2.0-alpha.1](https://github.com/jihanuo/EaseShell/releases/tag/v0.2.0-alpha.1) · 2026-12-30
 
 Windows x64 developer preview. [Download and update](README.md) · [Settings](docs/SETTINGS.md#english) · [Test coverage](docs/VALIDATION.md#english)

@@ -7,9 +7,9 @@
 <p align="center"><strong>Lightweight SSH. Fast switching. Easy file transfers.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.0-alpha.1/EaseShell-v0.2.0-alpha.1-windows-x64.zip">Download for Windows x64</a> ·
+  <a href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64-Setup.exe">Download for Windows x64</a> ·
   <a href="https://jihanuo.github.io/EaseShell/?lang=en">Website</a> ·
-  <a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.2.0-alpha.1">Release notes</a> ·
+  <a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.2.1">Release notes</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
 
@@ -17,12 +17,12 @@
 
 EaseShell keeps a terminal and a visual file manager on the same SSH connection. Copy files in Explorer, paste them into the terminal, confirm a folder and keep typing. Take the results back to your desktop by dragging them out. You can double-click a remote text file to edit it in place.
 
-**v0.2.0-alpha.1 · Windows x64 developer preview · 4.23 MB ZIP · MIT**
+**v0.2.1 · Windows x64 developer preview · 4.08 MB Setup · MIT**
 This build is unsigned. Try it on a test host first. Client downloads for macOS, Linux and Android are pending device validation.
 
 ## Start in one window
 
-1. [Download the ZIP](https://github.com/jihanuo/EaseShell/releases/download/v0.2.0-alpha.1/EaseShell-v0.2.0-alpha.1-windows-x64.zip), extract every file and run `easeshell.exe`. The desktop app uses [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
+1. [Run Setup](https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64-Setup.exe) for your account or extract the [ZIP](https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64.zip) and run `easeshell.exe`. Close the old app before [upgrading](CHANGELOG.md).
 2. Use the gear at the lower left to select **English**. Choose **Add host** or import static entries from an OpenSSH config file.
 3. Paste `alex@server.example:22` with your own details. Choose a password, a private key or one identity from SSH Agent. Confirm the intended host on first connection.
 4. Open **Split terminal and files**. Copy a local file, press **Ctrl+Shift+V** in the terminal and check the destination. Your unfinished command stays on the line.

@@ -368,6 +368,12 @@ h1 {
   margin-top: 15px;
   line-height: 1.6;
 }
+.version .portable {
+  color: #d8e4ff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
 .stage {
   margin-top: clamp(46px, 4.5vw, 73px);
   max-width: 1110px;

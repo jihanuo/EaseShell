@@ -1,5 +1,11 @@
 # EaseShell 设置指南
 
+## 关于与更新 · Windows x64
+
+打开「设置 → 关于与更新」查看版本、发行说明与反馈入口。可手动检查或开启启动检查。安装版更新会验证签名，请保存文件并关闭所有会话再安装。ZIP 请从 GitHub 手动下载。卸载默认保留配置，可选清理只涉及工作区数据库及其备份，Windows 凭据需单独管理。
+
+Under Settings, open About & Updates to check manually or enable launch checks. Save your work and close sessions before applying a signed update. ZIP users can download the next build from GitHub. Uninstall keeps your profile by default. Optional cleanup covers workspace databases and backups only. Manage Windows credentials separately.
+
 [English](#english) · [桌面设置预览](https://jihanuo.github.io/EaseShell/?scene=settings#workspace) · [手机设置预览](https://jihanuo.github.io/EaseShell/?phone=settings#mobile) · [v0.2 开发计划](V0.2_PRODUCT_AND_DEVELOPMENT.md) · [验收记录](VALIDATION.md)
 
 单击侧栏齿轮，或按 **Ctrl+,**（macOS 为 **⌘,**）打开设置。侧栏折叠时可用快捷键或命令面板。按 **Ctrl+F** 搜索设置，中文、英文或选项名都能找到对应控件。按 Esc 先清空搜索或取消重置，再按一次回到原工作区。

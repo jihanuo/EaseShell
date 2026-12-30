@@ -180,6 +180,17 @@ try {
         document.querySelector('#menu').getAttribute('aria-expanded') === 'false',
     )
     await take('mobile-' + language)
+    const portable = await page.locator('a.portable').evaluateAll((links) => links.map((a) => a.href))
+    assert.deepEqual(
+      portable,
+      Array(2).fill(
+        'https://github.com/jihanuo/EaseShell/releases/download/v' +
+          version +
+          '/EaseShell-v' +
+          version +
+          '-windows-x64.zip',
+      ),
+    )
     const urls = await page.locator('a.primary').evaluateAll((links) => links.map((l) => l.href))
     assert.deepEqual(
       urls,
@@ -188,7 +199,7 @@ try {
           version +
           '/EaseShell-v' +
           version +
-          '-windows-x64.zip',
+          '-windows-x64-Setup.exe',
       ),
     )
     assert.equal(

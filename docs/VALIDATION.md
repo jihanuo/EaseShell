@@ -1,4 +1,12 @@
-# EaseShell v0.2.0-alpha.1 验收记录
+# EaseShell 验收记录
+
+## v0.2.1 · Windows x64
+
+安装包 4,079,847 字节，ZIP 5,230,875 字节。同一开发机上使用 scripts/measure-windows.ps1 测试发布 ZIP 解压后的程序，独立工作区、系统热缓存，五次启动分别为 1747、496、445、471、543 ms，中位数 496 ms。单机结果不代表首次安装耗时。安装器与更新签名分开验证，未使用 Authenticode。
+
+Setup is 4.08 MB. Five warm-cache launches of the extracted build on one Windows development machine yielded a median of 496 ms. This excludes installation. [Distribution tests](https://github.com/jihanuo/EaseShell/actions/runs/52655750416).
+
+## v0.2.0-alpha.1 验收记录
 
 [English](#english) · [产品计划与验收标准](V0.2_PRODUCT_AND_DEVELOPMENT.md) · [设置指南](SETTINGS.md) · [更新说明](../CHANGELOG.md) · [下载 Windows x64 预览版](https://github.com/jihanuo/EaseShell/releases/tag/v0.2.0-alpha.1)
 
