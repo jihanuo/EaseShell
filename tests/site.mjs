@@ -5,6 +5,9 @@ import assert from 'node:assert/strict'
 const capture = process.env.EASE_SITE_SHOTS === '1'
 if (capture) await mkdir('.local', { recursive: true })
 const version = JSON.parse(await readFile('package.json', 'utf8')).version
+const landing = await readFile('site/index.html', 'utf8')
+assert.doesNotMatch(landing, /\?{3,}|\uFFFD/)
+assert.match(landing, /断线后继续传文件/)
 const server = createServer(async (req, res) => {
   const a = new URL(req.url, 'http://localhost')
   if (!a.pathname.startsWith('/EaseShell/') || a.pathname.includes('..')) return res.writeHead(404).end()

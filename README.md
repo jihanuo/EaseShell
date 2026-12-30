@@ -20,7 +20,7 @@ EaseShell keeps a terminal and a visual file manager on the same SSH connection.
 **v0.3.0 · Windows x64 developer preview · 4.15 MB Setup · MIT**
 This build is unsigned. Try it on a test host first. Client downloads for macOS, Linux and Android are pending device validation.
 
-**New in v0.3.0** ? Live host metrics, transfer recovery, workspace restore, optional local drafts and linked folder navigation. Right-click a host for jump connections and local forwarding. Search Ctrl+Shift+P for ?Transfer host profiles? or tmux.
+**New in v0.3.0** · Live host metrics, transfer recovery, workspace restore, optional local drafts and linked folder navigation. Right-click a host for jump connections and local forwarding. Search Ctrl+Shift+P for “Transfer host profiles” or tmux.
 
 ## Start in one window
 
