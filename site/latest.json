@@ -1,10 +1,10 @@
 {
-  "version": "0.2.1",
-  "notes": "Windows x64 setup and signed updates",
+  "version": "0.2.2",
+  "notes": "OpenSSH IdentityFile import and simpler desktop prompts",
   "platforms": {
     "windows-x86_64": {
-      "url": "https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64-Setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSZEhIOTEzZmUxdVdrL2srbHlIdUVOcXloSTlaUFd6SEd1QlN6U3dLbTBOWkFZNVk1Z3I2S1lpK2w1a1I4dFRpV1JtOUw0NEpKaTV2YmlCZDVkdlpMWHFFTmd0U3NOQ3dBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTk0NzAwCWZpbGU6RWFzZVNoZWxsLXYwLjIuMS13aW5kb3dzLXg2NC1TZXR1cC5leGUJdmVyc2lvbjowLjIuMQpMQzZnYjRTMVNjYjNqZ0UvNVZScnNkRmdFd29UOGY4QVdvT2xuajA5N1NrVDNLNFYzRHpqQzUvYXdCZ3pLRlNZSml6K3FhWU9qVFdjWHBlVmZRVGlCUT09Cg=="
+      "url": "https://github.com/jihanuo/EaseShell/releases/download/v0.2.2/EaseShell-v0.2.2-windows-x64-Setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSZEhIOTEzZmUxdVE3emFiNi9OcFVPVElPQVNrYnpoSHBzeHVISDZ6a0hsaEp1bnU1clAvSHJ0Q09PMk1EZ1BnTjk4b2hqczA1Qm9aS2MraHlDdmFsbi9mNUxXTnJWcUFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjAxMzg5CWZpbGU6RWFzZVNoZWxsLXYwLjIuMi13aW5kb3dzLXg2NC1TZXR1cC5leGUJdmVyc2lvbjowLjIuMgpBUWQrTlczWWh0azduaXNzaEJHSEp2R3k3NUJyZlFMUjhBcTBlMy9ucU4xaDRTUnY5YU9JMXQwOTBhWkZBUjVibitoUUdTTGNUbGJoRnB3K2huZHBDQT09Cg=="
     }
   }
 }

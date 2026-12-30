@@ -75,9 +75,6 @@ onMounted(async () => {
       <div class="pref-row">
         <div>
           {{ en('启动时检查更新', 'Check on startup') }}
-          <p>
-            {{ en('连接 GitHub 查询版本，不自动下载安装。', 'Contacts GitHub to check the version only.') }}
-          </p>
         </div>
         <button
           role="switch"

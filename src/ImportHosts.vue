@@ -14,7 +14,14 @@ import { message, tr } from './i18n'
 import type { Host } from './workspace'
 const props = defineProps<{ groups: string[]; hosts: Host[] }>()
 const emit = defineEmits<{ close: []; imported: [count: number] }>()
-type Row = { name: string; user: string; address: string; port: number; key: boolean }
+type Row = {
+  name: string
+  user: string
+  address: string
+  port: number
+  key: boolean
+  key_path?: string | null
+}
 const busy = ref(false),
   group = ref(''),
   user = ref(''),
@@ -74,7 +81,7 @@ async function submit() {
             <X />
           </button>
         </div>
-        <DialogDescription>{{ tr('仅导入主机信息，不读取私钥或执行命令。') }}</DialogDescription>
+        <DialogDescription>{{ tr('选择配置文件，勾选要添加的主机。') }}</DialogDescription>
         <form @submit.prevent="submit">
           <fieldset :disabled="busy">
             <button class="ks-btn picker" type="button" @click="pick">
@@ -85,7 +92,7 @@ async function submit() {
                 <label
                   v-for="h in data.hosts"
                   :key="h.name"
-                  :title="h.address"
+                  :title="h.key_path || h.address"
                   :class="{ skip: duplicate(h.name) }"
                   ><input
                     type="checkbox"
@@ -96,7 +103,12 @@ async function submit() {
                   ><KeyRound v-if="h.key" :aria-label="tr('私钥')" /><small>{{
                     duplicate(h.name)
                       ? tr('同名主机')
-                      : (h.user || user || '…') + '@' + h.address + ':' + h.port
+                      : (h.user || user || '…') +
+                        '@' +
+                        h.address +
+                        ':' +
+                        h.port +
+                        (h.key ? ' · ' + (h.key_path?.split(/[\\/]/).at(-1) || tr('连接时选择私钥')) : '')
                   }}</small></label
                 >
               </div>

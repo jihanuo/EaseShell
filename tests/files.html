@@ -233,7 +233,22 @@
           return {
             hosts: [
               { name: '开发机', user: 'test', address: 'test.example', port: 22, key: false },
-              { name: 'cache', user: '', address: 'cache.example', port: 2222, key: true },
+              {
+                name: 'cache',
+                user: '',
+                address: 'cache.example',
+                port: 2222,
+                key: true,
+                key_path: '/test/keys/cache_ed25519',
+              },
+              {
+                name: 'manual',
+                user: 'demo',
+                address: 'manual.example',
+                port: 22,
+                key: true,
+                key_path: null,
+              },
             ],
             ignored: 2,
             skipped: 1,

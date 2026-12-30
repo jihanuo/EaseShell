@@ -39,6 +39,8 @@ struct App {
     remote: Mutex<Option<exchange::LocalReference>>,
     unsaved: AtomicBool,
     picked_key: Mutex<Option<String>>,
+    #[cfg(desktop)]
+    import_preview: Mutex<Vec<import::Profile>>,
     probes: Mutex<HashMap<String, (i64, ease_core::Identity)>>,
     sessions: Mutex<HashMap<String, Arc<Active>>>,
     downloads: Mutex<HashMap<String, std::path::PathBuf>>,
@@ -82,7 +84,7 @@ fn workspace(db: State<Store>) -> R<storage::Snapshot> {
 fn temporary_host(state: State<App>, db: State<Store>, host: Host) -> R<Host> {
     let mut host = Store::normalize(host)?;
     if host.key_path.is_some() || !host.id.is_empty() {
-        return Err("临时连接不保存密钥路径".into());
+        return Err("请先保存主机，再关联私钥".into());
     }
     host.group.clear();
     host.pinned = false;
@@ -262,7 +264,7 @@ async fn connect(
     let h = state.profile(&db, &login.id)?;
     let temporary = h.id.starts_with("temp:");
     if temporary && (login.remember || login.saved) {
-        return Err("临时连接不保存凭据".into());
+        return Err("请先保存主机，再记住凭据".into());
     }
     if let Ok(active) = state.get(&h.id) {
         if !active.ssh.is_closed() || active.cancel.lock().map_err(err)?.is_some() {

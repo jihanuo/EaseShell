@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.2](https://github.com/jihanuo/EaseShell/releases/tag/v0.2.2) · 2026-12-30
+
+**Windows x64 预览版 · [下载安装版](https://github.com/jihanuo/EaseShell/releases/download/v0.2.2/EaseShell-v0.2.2-windows-x64-Setup.exe) · [免安装 ZIP](https://github.com/jihanuo/EaseShell/releases/download/v0.2.2/EaseShell-v0.2.2-windows-x64.zip)**
+
+- 选择「导入 SSH 配置」，核对主机和私钥文件名。桌面版支持首个 IdentityFile 的本地绝对路径或 ~/ 路径。找不到文件时，连接时再选择。加密私钥仍需口令。
+- 精简中英文导入、恢复工作区、重连、传输和设置提示。修复 MSVC 自动打包。
+- v0.2.1 安装版可从「设置 → 关于与更新」升级。请先保存工作并关闭会话。ZIP 用户请完整解压到新目录，便携模式请备份并复制 EaseShellData。
+- 更新包已签名，安装程序暂无 Windows Authenticode 签名。
+
+**Windows x64 preview · [Setup](https://github.com/jihanuo/EaseShell/releases/download/v0.2.2/EaseShell-v0.2.2-windows-x64-Setup.exe) · [ZIP](https://github.com/jihanuo/EaseShell/releases/download/v0.2.2/EaseShell-v0.2.2-windows-x64.zip)**
+
+Import OpenSSH hosts with their first local IdentityFile (absolute or ~/ path). Review the filename in the preview. Choose a missing key when connecting. This release also simplifies desktop prompts and fixes MSVC packaging. Save your work and close sessions before updating via Settings → About & Updates. ZIP users should extract to a new folder and copy their backed-up EaseShellData for portable mode. Signed update, no Authenticode certificate.
+
 ## [0.2.1](https://github.com/jihanuo/EaseShell/releases/tag/v0.2.1) · 2026-12-30
 
 **Windows x64 开发预览版 · [下载安装包](https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64-Setup.exe) · [免安装 ZIP](https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64.zip)**

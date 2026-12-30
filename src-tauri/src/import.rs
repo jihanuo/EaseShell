@@ -1,4 +1,4 @@
-//! Static OpenSSH profiles only. Never evaluate expressions or follow key paths.
+//! Static OpenSSH profiles. Resolve local IdentityFile paths for desktop connections.
 use super::{err, storage::Store, R};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -13,6 +13,8 @@ pub struct Profile {
     user: String,
     port: u16,
     key: bool,
+    #[serde(default)]
+    key_path: Option<String>,
 }
 #[derive(Serialize, Default)]
 pub struct Preview {
@@ -89,15 +91,48 @@ fn parse(text: &str) -> Preview {
             "hostname" => host.address = v.into(),
             "user" => host.user = v.into(),
             "port" => host.port = v.parse().unwrap_or(0),
-            "identityfile" => {
+            "identityfile" if !v.eq_ignore_ascii_case("none") => {
                 host.key = true;
-                p.ignored += 1;
+                #[cfg(desktop)]
+                {
+                    host.key_path = local_key(v);
+                }
+                if host.key_path.is_none() {
+                    p.ignored += 1;
+                }
             }
             "proxyjump" | "proxycommand" | "include" | "hostkeyalias" => unsupported = true,
             _ => p.ignored += 1,
         }
     }
     p
+}
+#[cfg(desktop)]
+fn local_key(value: &str) -> Option<String> {
+    use std::path::PathBuf;
+    if value.contains(['$', '%', '`']) || value.chars().any(char::is_control) {
+        return None;
+    }
+    let path = match value
+        .strip_prefix("~/")
+        .or_else(|| value.strip_prefix("~\\"))
+    {
+        Some(tail) => std::env::home_dir()?.join(tail),
+        None => PathBuf::from(value),
+    };
+    if !path.is_absolute() || value.starts_with("//") {
+        return None;
+    }
+    #[cfg(windows)]
+    if !matches!(path.components().next(), Some(std::path::Component::Prefix(p)) if matches!(p.kind(), std::path::Prefix::Disk(_)))
+    {
+        return None;
+    }
+    let info = path.metadata().ok()?;
+    if !info.is_file() || info.len() > 1024 * 1024 {
+        return None;
+    }
+    path.into_os_string().into_string().ok()
 }
 #[cfg(target_os = "android")]
 #[tauri::command]
@@ -108,7 +143,11 @@ pub async fn preview_ssh_config(
 }
 #[cfg(desktop)]
 #[tauri::command]
-pub async fn preview_ssh_config(db: State<'_, Store>) -> R<Option<Preview>> {
+pub async fn preview_ssh_config(
+    db: State<'_, Store>,
+    state: State<'_, super::App>,
+) -> R<Option<Preview>> {
+    state.import_preview.lock().map_err(err)?.clear();
     let Some(file) = rfd::AsyncFileDialog::new()
         .set_title(if db.english() {
             "Open SSH config"
@@ -131,10 +170,39 @@ pub async fn preview_ssh_config(db: State<'_, Store>) -> R<Option<Preview>> {
     if text.len() > 1048576 || text.contains('\0') {
         return Err("请选择 UTF-8 格式的 SSH 配置文件".into());
     }
-    Ok(Some(parse(&text)))
+    let preview = parse(&text);
+    *state.import_preview.lock().map_err(err)? = preview.hosts.clone();
+    Ok(Some(preview))
 }
 #[tauri::command]
-pub fn import_profiles(db: State<Store>, profiles: Vec<Profile>, group: String) -> R<usize> {
+pub fn import_profiles(
+    db: State<Store>,
+    state: State<super::App>,
+    profiles: Vec<Profile>,
+    group: String,
+) -> R<usize> {
+    #[cfg(desktop)]
+    let preview = state.import_preview.lock().map_err(err)?;
+    #[cfg(target_os = "android")]
+    let _ = state;
+    for h in &profiles {
+        if h.key_path.is_none() {
+            continue;
+        }
+        #[cfg(desktop)]
+        if preview.iter().any(|p| {
+            p.key
+                && h.key
+                && p.name == h.name
+                && p.address == h.address
+                && p.port == h.port
+                && (p.user.is_empty() || p.user == h.user)
+                && p.key_path == h.key_path
+        }) {
+            continue;
+        }
+        return Err("请用文件选择器指定私钥".into());
+    }
     insert(&db, profiles, &group)
 }
 fn insert(db: &Store, profiles: Vec<Profile>, group: &str) -> R<usize> {
@@ -158,7 +226,7 @@ fn insert(db: &Store, profiles: Vec<Profile>, group: &str) -> R<usize> {
     };
     let mut count = 0;
     for h in profiles {
-        count+=tx.execute("INSERT INTO host(id,label,address,port,username,group_id,auth_method) VALUES(?,?,?,?,?,?,?) ON CONFLICT(label COLLATE NOCASE) DO NOTHING",rusqlite::params![uuid::Uuid::new_v4().to_string(),h.name,h.address.trim_end_matches('.').to_ascii_lowercase(),h.port,h.user,gid,if h.key{"key"}else{"password"}]).map_err(err)?;
+        count+=tx.execute("INSERT INTO host(id,label,address,port,username,group_id,auth_method,desktop_key_path) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(label COLLATE NOCASE) DO NOTHING",rusqlite::params![uuid::Uuid::new_v4().to_string(),h.name,h.address.trim_end_matches('.').to_ascii_lowercase(),h.port,h.user,gid,if h.key{"key"}else{"password"},h.key_path]).map_err(err)?;
     }
     tx.commit().map_err(err)?;
     Ok(count)
@@ -167,9 +235,39 @@ fn insert(db: &Store, profiles: Vec<Profile>, group: &str) -> R<usize> {
 mod tests {
     use super::*;
     use std::path::Path;
+    #[cfg(desktop)]
+    #[tokio::test]
+    #[ignore = "requires tests/loopback.py"]
+    async fn imported_key_login() -> Result<(), Box<dyn std::error::Error>> {
+        use std::env::var;
+        let config = format!(
+            "Host test\n HostName 127.0.0.1\n User demo\n Port {}\n IdentityFile \"{}\"",
+            var("EASE_PORT")?,
+            var("EASE_KEY")?
+        );
+        let preview = parse(&config);
+        let db = Store::open(Path::new(":memory:"))?;
+        assert_eq!(insert(&db, preview.hosts, "")?, 1);
+        let h = db.snapshot()?.hosts.remove(0);
+        assert_eq!(h.auth, "key");
+        let key = Path::new(h.key_path.as_deref().unwrap());
+        let session = ease_core::Session::login(
+            &h.address,
+            h.port,
+            &h.user,
+            var("EASE_FP")?,
+            var("EASE_PASSWORD")?,
+            Some(key),
+        )
+        .await?;
+        let sftp = session.sftp().await?;
+        assert!(!ease_core::list(&sftp, "/").await?.is_empty());
+        session.disconnect().await?;
+        Ok(())
+    }
     #[test]
     fn safe_preview_and_merge() -> R<()> {
-        let p=parse("Host *\n  User wildcard\nHost api\n HostName API.example\n Port=2202\n User dev\n IdentityFile ~/.ssh/key\n Unknown skip\nHost proxy\n ProxyCommand none\nHost invalid\n Port 70000\nMatch all\n User demo\nHost local\n User test\nHost API\n User overwrite");
+        let p=parse("Host *\n  User wildcard\nHost api\n HostName API.example\n Port=2202\n User dev\n IdentityFile %d/missing\n Unknown skip\nHost proxy\n ProxyCommand none\nHost invalid\n Port 70000\nMatch all\n User demo\nHost local\n User test\nHost API\n User overwrite");
         assert_eq!((p.hosts.len(), p.skipped), (2, 4));
         assert!(p.ignored >= 4);
         let h = &p.hosts[0];
@@ -182,6 +280,21 @@ mod tests {
         let all = db.snapshot()?.hosts;
         assert_eq!(all[0].user, "dev");
         assert!(all[0].key_path.is_none() && all[0].auth == "key");
+        Ok(())
+    }
+    #[cfg(desktop)]
+    #[test]
+    fn import_identity_path() -> R<()> {
+        let path = std::env::temp_dir().join(format!("sample key {}", uuid::Uuid::new_v4()));
+        std::fs::write(&path, b"test fixture").unwrap();
+        let preview = parse(&format!(
+            "Host sample\n User dev\n IdentityFile \"{}\"",
+            path.display()
+        ));
+        std::fs::remove_file(&path).unwrap();
+        let db = Store::open(Path::new(":memory:")).map_err(err)?;
+        insert(&db, preview.hosts, "")?;
+        assert_eq!(db.snapshot()?.hosts[0].key_path.as_deref(), path.to_str());
         Ok(())
     }
 }

@@ -256,7 +256,7 @@ export function settingPages(mobile: boolean): Page[] {
           choices: [choice(false, '本地时间'), option(true, 'UTC')],
         },
         {
-          ...flag('recentDirs', '记录最近目录', '仅保留到断开连接，关闭后立即清空。'),
+          ...flag('recentDirs', '记录最近目录', '断开连接时清空记录。'),
           desktop: true,
           aliases: '隐私 历史 privacy history',
         },
@@ -292,7 +292,7 @@ export function settingPages(mobile: boolean): Page[] {
           desktop: true,
           aliases: '拖拽 剪贴板 clipboard drag',
         },
-        { ...flag('notifications', '桌面通知', '仅发送你在任务或终端中订阅的提醒。'), desktop: true },
+        { ...flag('notifications', '桌面通知', '接收已订阅的传输和命令提醒。'), desktop: true },
       ],
     },
     {
@@ -317,7 +317,7 @@ export function settingPages(mobile: boolean): Page[] {
           choices: [2, 4, 8].map((n) => option(n)),
           aliases: '缩进 tab indent',
         },
-        flag('wrap', '自动换行', '只改变显示，保留原文件的换行符。'),
+        flag('wrap', '自动换行', '长行按窗口宽度折行。'),
         flag('matchCase', '查找时区分大小写'),
       ],
     },

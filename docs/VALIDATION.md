@@ -1,5 +1,11 @@
 # EaseShell 验收记录
 
+## v0.2.2 · Windows x64
+
+安装包 4,106,243 字节，ZIP 5,233,292 字节。导入预览测试覆盖已关联文件名、缺失文件的手选入口、同名跳过与缺省用户名。桌面连接测试使用临时加密 Ed25519 密钥和本地 SSH 服务，解析配置后从 SQLite 取回路径，通过私钥登录并列出 SFTP 目录。
+
+Repeat the encrypted-key login test with `python tests/loopback.py cargo test --locked -p easeshell import::tests -- --include-ignored`. The fixture generates its own key and starts a loopback SSH server. The preview UI is tested separately with `node tests/profiles.mjs`.
+
 ## v0.2.1 · Windows x64
 
 安装包 4,079,847 字节，ZIP 5,230,875 字节。同一开发机上使用 scripts/measure-windows.ps1 测试发布 ZIP 解压后的程序，独立工作区、系统热缓存，五次启动分别为 1747、496、445、471、543 ms，中位数 496 ms。单机结果不代表首次安装耗时。安装器与更新签名分开验证，未使用 Authenticode。

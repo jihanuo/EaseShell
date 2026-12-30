@@ -1,4 +1,4 @@
-EaseShell v0.2.1  |  Windows x64
+EaseShell v0.2.2  |  Windows x64
 https://github.com/jihanuo/EaseShell
 
 开发预览版，未签名。请先在测试主机试用。

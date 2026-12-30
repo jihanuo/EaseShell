@@ -7,9 +7,9 @@
 <p align="center"><strong>轻量、快速、方便的 SSH 终端与可视化 SFTP 文件管理器</strong></p>
 
 <p align="center">
-  <a href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64-Setup.exe">下载 Windows x64 版</a> ·
+  <a href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.2/EaseShell-v0.2.2-windows-x64-Setup.exe">下载 Windows x64 版</a> ·
   <a href="https://jihanuo.github.io/EaseShell/">官网</a> ·
-  <a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.2.1">版本说明</a> ·
+  <a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.2.2">版本说明</a> ·
   <a href="README.md">English</a>
 </p>
 
@@ -17,12 +17,12 @@
 
 在资源管理器复制文件，回到 SSH 终端粘贴，确认目录就能上传。命令写到一半也能继续。终端和文件共用一个连接，双击远程配置就能改，结果可以拖回桌面。
 
-**v0.2.1 · Windows x64 开发预览版 · 安装包 4.08 MB · MIT**
+**v0.2.2 · Windows x64 开发预览版 · 安装包 4.11 MB · MIT**
 程序尚未签名，建议先在测试主机上试用。macOS、Linux 桌面和 Android 客户端待实机验收。
 
 ## 第一次连接
 
-1. [下载安装版](https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64-Setup.exe)，按向导为当前用户安装。也可完整解压 [ZIP](https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64.zip)，运行 `easeshell.exe`。升级前请退出旧版，详见[版本说明](CHANGELOG.md)。
+1. [下载安装版](https://github.com/jihanuo/EaseShell/releases/download/v0.2.2/EaseShell-v0.2.2-windows-x64-Setup.exe)，按向导为当前用户安装。也可完整解压 [ZIP](https://github.com/jihanuo/EaseShell/releases/download/v0.2.2/EaseShell-v0.2.2-windows-x64.zip)，运行 `easeshell.exe`。升级前请退出旧版，详见[版本说明](CHANGELOG.md)。
 2. 点击「添加主机」，直接粘贴类似 `alex@server.example:22` 的地址，或在「导入 SSH 配置」中预览并选择已有主机。
 3. 选择密码、私钥文件或 SSH Agent 中的一把密钥。首次连接核对目标，确认信任后连接。后续发现主机身份变化时会停止连接。
 4. 点击「终端与文件分屏」。在电脑上复制文件，回到终端按 **Ctrl+Shift+V**。确认主机和目录，再点上传。
@@ -79,7 +79,7 @@
 - **目录下载**　跳过符号链接和特殊文件，并提示未完成的任务。已完成的文件会保留。
 - **暂停继续**　需要保持本次连接。断线后请核对目标文件并从头重试。每台主机同时传输一个任务。
 - **本地数据**　工作区默认保存在 `%APPDATA%\dev.easeshell.client`。使用 `easeshell.exe --portable` 后，数据库放在程序旁的 `EaseShellData`。选择记住的密码和口令仍在 Windows 凭据管理器中。从 v0.1 升级会先备份原库，再迁移主机与偏好。便携模式请先复制原工作区。见[升级说明](CHANGELOG.md)。
-- **身份核对**　首次连接确认目标，窗口不展示公钥指纹。出现身份变化请先向主机管理员核实。导入静态 SSH 配置不会执行命令或读取私钥内容。详见[安全说明](SECURITY.md)。
+- **身份核对**　首次连接确认目标，窗口不展示公钥指纹。出现身份变化请先向主机管理员核实。导入时核对主机旁的密钥文件名。桌面版关联首个 `IdentityFile`（绝对路径或 `~/` 路径），连接时读取，导入时找不到文件则在连接时选择。详见[安全说明](SECURITY.md)。
 
 ## 源码构建
 

@@ -3905,7 +3905,6 @@ onBeforeUnmount(() => {
           <button v-if="t.ended" class="pty-retry" :disabled="busy" @click="open(t.h, false, false, t)">
             <RefreshCw />{{ tr('重新连接') }}
           </button>
-          <span v-if="t.ended">{{ tr('重新连接后不会重复执行命令') }}</span>
           <button v-if="queue.length" class="ks-joblink" @click="action('queue')">
             {{ queue[0].host }} · {{ message(queue[0].state) }} {{ queue[0].progress }}%
           </button>
@@ -4500,7 +4499,7 @@ onBeforeUnmount(() => {
                   ></textarea>
                 </label>
                 <p v-if="record.data.kind === 'workspace' && tabs.some((t) => temporary(t.h))">
-                  {{ tr('此工作区不含临时连接') }}
+                  {{ tr('工作区将恢复已保存的主机') }}
                 </p>
                 <p v-if="record.data.kind !== 'snippet'">{{ itemSummary(record) }}</p>
               </template>
@@ -4550,7 +4549,6 @@ onBeforeUnmount(() => {
               </template>
               <template v-else-if="modal === 'restore' && record?.data.kind === 'workspace'">
                 <b>{{ record.name }}</b>
-                <p>{{ tr('仅连接后恢复布局，不执行命令') }}</p>
                 <div v-for="(t, i) in record.data.tabs" :key="i" class="saved-row">
                   <component :is="t.files ? Folder : Terminal" /><span
                     >{{ t.title || findSaved(t.host)?.name || endpoint(t.host)
@@ -4597,7 +4595,7 @@ onBeforeUnmount(() => {
                   <label v-if="change.items.length === 1" class="ks-field"
                     >{{ tr('目标名称') }}<input v-model="change.name" required
                   /></label>
-                  <p>{{ tr('同名文件不会被覆盖。') }}</p>
+                  <p>{{ tr('保留已有文件') }}</p>
                 </template>
                 <template v-else-if="change.kind === 'chmod'">
                   <Permissions v-model="change.mode" />
@@ -4743,7 +4741,7 @@ onBeforeUnmount(() => {
                     <strong v-if="item.collision">{{ item.skipped ? tr('跳过') : tr('另存为') }}</strong>
                   </div>
                 </div>
-                <small>{{ tr('同名文件不会被覆盖。传输中断时，已传输的文件会保留。') }}</small>
+                <small>{{ tr('保留已有文件和已完成的传输。') }}</small>
               </template>
               <div v-if="modal === 'queue'" class="ks-jobs">
                 <label class="parallel"
