@@ -17,14 +17,14 @@
       content="A lightweight, open-source SSH terminal with visual SFTP. Paste files in, edit in place and drag the results back."
     />
     <meta property="og:url" content="https://jihanuo.github.io/EaseShell/" />
-    <meta property="og:image" content="https://jihanuo.github.io/EaseShell/images/workspace-zh.png?v=020" />
+    <meta property="og:image" content="https://jihanuo.github.io/EaseShell/images/workspace-zh.png?v=021" />
     <meta property="og:image:width" content="1650" />
     <meta property="og:image:height" content="950" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="canonical" href="https://jihanuo.github.io/EaseShell/" />
     <link rel="icon" type="image/svg+xml" href="mark.svg" />
-    <link rel="stylesheet" href="style.css?v=020" />
-    <script defer src="site.js?v=020"></script>
+    <link rel="stylesheet" href="style.css?v=021" />
+    <script defer src="site.js?v=021"></script>
   </head>
   <body id="top">
     <svg aria-hidden="true" class="defs" xmlns="http://www.w3.org/2000/svg">
@@ -109,8 +109,8 @@
           <svg viewBox="0 0 1600 800" preserveAspectRatio="none" id="rays"></svg>
         </div>
         <div class="hero-text wrap">
-          <a class="release" href="https://github.com/jihanuo/EaseShell/releases/tag/v0.2.0-alpha.1"
-            ><i></i><span data-en="New in v0.2 · Paste files into SSH">v0.2 新功能 · 终端粘贴上传</span
+          <a class="release" href="https://github.com/jihanuo/EaseShell/releases/tag/v0.2.1"
+            ><i></i><span data-en="v0.2.1 · Windows setup">v0.2.1 · Windows 安装版上线</span
             ><svg aria-hidden="true"><use href="#arrow" /></svg
           ></a>
           <h1 data-en="SSH that feels local">让 SSH 像本地一样顺手</h1>
@@ -122,9 +122,9 @@
           <div class="actions">
             <a
               class="primary"
-              href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.0-alpha.1/EaseShell-v0.2.0-alpha.1-windows-x64.zip"
+              href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64-Setup.exe"
               ><svg aria-hidden="true"><use href="#windows" /></svg
-              ><span data-en="Download for Windows">下载 Windows 版</span></a
+              ><span data-en="Windows setup">下载 Windows 安装版</span></a
             >
             <a class="watch" href="#demo"
               ><svg aria-hidden="true"><use href="#play" /></svg><span data-en="Watch the demo">观看演示</span
@@ -132,8 +132,12 @@
             >
           </div>
           <p class="version">
-            <span data-en="x64 preview · 4.23 MB · Free &amp; open source"
-              >x64 开发预览版 · 4.23 MB · 免费开源</span
+            <span data-en="x64 · 4.08 MB · Unsigned preview">x64 · 4.08 MB · 未签名预览版</span> ·
+            <a
+              class="portable"
+              href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64.zip"
+              data-en="Portable ZIP"
+              >免安装 ZIP</a
             >
           </p>
         </div>
@@ -204,7 +208,7 @@
             <button class="window" aria-label="放大桌面界面" data-label="Enlarge desktop screenshot">
               <img
                 id="shot"
-                src="images/workspace-zh.png?v=020"
+                src="images/workspace-zh.png?v=021"
                 alt="终端与 SFTP 文件列表并排显示"
                 width="1650"
                 height="950"
@@ -225,12 +229,12 @@
         <h2 id="why" data-en="Lightweight. Fast. Easy.">轻量、快速、方便</h2>
         <dl>
           <div>
-            <dt data-en="Windows download">Windows 压缩包</dt>
-            <dd>4.23 <small>MB</small></dd>
+            <dt data-en="Windows setup">Windows 安装包</dt>
+            <dd>4.08 <small>MB</small></dd>
           </div>
           <div>
             <dt data-en="Median startup, warm cache">热缓存启动中位数</dt>
-            <dd>442 <small>ms</small></dd>
+            <dd>496 <small>ms</small></dd>
           </div>
           <div>
             <dt data-en="Paste to queue a single file">普通单文件粘贴入队</dt>
@@ -289,13 +293,13 @@
                 preload="none"
                 aria-label="文件往返演示"
                 data-label="File transfer walkthrough"
-                poster="images/paste-zh.png?v=020"
-                src="images/walkthrough-zh.webm?v=020"
+                poster="images/paste-zh.png?v=021"
+                src="images/walkthrough-zh.webm?v=021"
               >
                 <track
                   default
                   kind="captions"
-                  src="images/walkthrough-zh.vtt?v=020"
+                  src="images/walkthrough-zh.vtt?v=021"
                   srclang="zh"
                   label="简体中文"
                 />
@@ -332,7 +336,7 @@
             <span data-en="App demo with sample files and a simulated host"
               >应用录屏 · 示例文件与模拟主机</span
             >
-            <a id="clip-link" href="images/walkthrough-zh.webm?v=020"
+            <a id="clip-link" href="images/walkthrough-zh.webm?v=021"
               ><span data-en="Open video">单独播放</span><svg aria-hidden="true"><use href="#up" /></svg
             ></a>
             <a class="examples" href="https://github.com/jihanuo/EaseShell/tree/main/examples"
@@ -382,13 +386,13 @@
           </div>
           <div class="devices" aria-label="Android 界面预览" data-label="Android interface preview">
             <div class="handset back" aria-hidden="true">
-              <img loading="lazy" src="images/phone-terminal-zh.png?v=020" alt="" width="780" height="1608" />
+              <img loading="lazy" src="images/phone-terminal-zh.png?v=021" alt="" width="780" height="1608" />
             </div>
             <button class="handset front" aria-label="放大手机界面" data-label="Enlarge phone screenshot">
               <img
                 id="phone-screen"
                 loading="lazy"
-                src="images/phone-files-zh.png?v=020"
+                src="images/phone-files-zh.png?v=021"
                 alt="单栏文件与底部操作区"
                 width="780"
                 height="1608"
@@ -424,6 +428,15 @@
             >
               当前提供 Windows x64 未签名开发预览版，需要 WebView2 运行时。Linux、macOS 和 Android
               还在测试，手机截图展示的是 Android 界面和示例数据。
+            </p>
+          </details>
+          <details>
+            <summary data-en="Should I install or use the ZIP?">安装版和免安装版怎么选？</summary>
+            <p
+              data-en="Setup adds shortcuts and supports signed in-app updates through Settings → About &amp; updates. For a portable workspace run easeshell.exe --portable. Exit before upgrading. Windows uninstall keeps your workspace by default."
+            >
+              推荐使用安装版，可创建快捷方式，在「设置 → 关于与更新」中检查和安装签名更新。便携工作区请使用
+              --portable 启动。升级前先退出程序，系统卸载默认保留主机和偏好。
             </p>
           </details>
           <details>
@@ -464,26 +477,29 @@
         <div class="wrap">
           <img class="mark" alt="" src="mark.svg" width="56" height="56" />
           <h2 data-en="Open your first session">连接你的第一台主机</h2>
-          <p data-en="Extract the entire ZIP and open easeshell.exe. No account or installer needed.">
-            解压完整压缩包，双击 easeshell.exe。免安装，无需注册。
+          <p
+            data-en="Run Setup to install for your account. No admin access required. For a portable workspace, extract the ZIP and run easeshell.exe --portable."
+          >
+            运行安装包即可为当前用户安装。便携使用请解压 ZIP，运行 easeshell.exe --portable。
           </p>
           <div class="actions">
             <a
               class="primary"
-              href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.0-alpha.1/EaseShell-v0.2.0-alpha.1-windows-x64.zip"
+              href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64-Setup.exe"
               ><svg aria-hidden="true"><use href="#windows" /></svg
-              ><span data-en="Download for Windows">下载 Windows 版</span></a
+              ><span data-en="Windows setup">下载 Windows 安装版</span></a
             >
-            <a class="secondary" href="https://github.com/jihanuo/EaseShell"
-              ><span data-en="Source on GitHub">GitHub 源码</span
-              ><svg aria-hidden="true"><use href="#up" /></svg
+            <a
+              class="secondary portable"
+              href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/EaseShell-v0.2.1-windows-x64.zip"
+              ><span data-en="Portable ZIP">免安装 ZIP</span><svg aria-hidden="true"><use href="#up" /></svg
             ></a>
           </div>
           <p class="version">
-            <a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.2.0-alpha.1">v0.2.0-alpha.1</a> ·
-            <span data-en="x64 · Unsigned preview">x64 · 未签名开发预览版</span> ·
+            <a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.2.1">v0.2.1</a> ·
+            <a href="https://github.com/jihanuo/EaseShell/releases" data-en="All releases">历史版本</a> ·
             <a
-              href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.0-alpha.1/SHA256SUMS.txt"
+              href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.1/SHA256SUMS.txt"
               data-en="Checksums"
               >校验文件</a
             >
