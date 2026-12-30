@@ -140,7 +140,15 @@ Function un.Save
 FunctionEnd
 !macro Fail Reason
   MessageBox MB_ICONSTOP|MB_OK "$(${Reason})" /SD IDOK
-  SetErrorLevel 1
+  !if "${Reason}" == "BadFolder"
+    SetErrorLevel 11
+  !else if "${Reason}" == "Runtime"
+    SetErrorLevel 12
+  !else if "${Reason}" == "Busy"
+    SetErrorLevel 13
+  !else
+    SetErrorLevel 14
+  !endif
   Abort
 !macroend
 !macro CheckClosed
@@ -188,10 +196,15 @@ Section
   !insertmacro CheckClosed
   InitPluginsDir
   File /oname=$PLUGINSDIR\host.ps1 "host.ps1"
+  ReadRegStr $9 HKLM "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  StrCmp $9 "" 0 haveRuntime
+  ReadRegStr $9 HKCU "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  StrCmp $9 "" 0 haveRuntime
   !insertmacro Host runtime
   ${If} $5 != 0
     !insertmacro Fail Runtime
   ${EndIf}
+  haveRuntime:
   SetOutPath "$INSTDIR"
   File "${INPUT}\easeshell.exe"
   File "${INPUT}\WebView2Loader.dll"

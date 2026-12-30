@@ -2,7 +2,7 @@ name: Windows distribution
 on:
   workflow_dispatch:
   push:
-    branches: [distribution-check]
+    branches: [distribution-check, setup-smoke]
     tags: ['v*']
 permissions:
   contents: read
@@ -25,6 +25,7 @@ jobs:
           if($LASTEXITCODE){throw 'Installer build failed'}
           ./tests/installer.ps1
   installer:
+    if: github.ref_name != 'setup-smoke'
     runs-on: windows-2022
     timeout-minutes: 45
     env:
