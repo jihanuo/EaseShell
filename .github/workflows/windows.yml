@@ -50,9 +50,9 @@ jobs:
           npm run tauri -- android build --debug --apk --ci --target "$ABI"
           git diff --exit-code Cargo.lock
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: inputs.suite != 'emulator' && github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request'
         with:
-          name: android-arm64-preview
+          name: ${{ inputs.suite == 'emulator' && 'android-x86_64-emulator' || 'android-arm64-preview' }}
           path: src-tauri/gen/android/app/build/outputs/apk/**/*-debug.apk
           if-no-files-found: error
       - name: Verify the WebView, native document picker and cancellation in a disposable emulator

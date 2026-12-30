@@ -13,9 +13,11 @@
 ## 本地 Windows 工作站
 
 1. 用管理员 PowerShell 运行 `./scripts/platform-host.ps1 -Stage Features`。脚本使用 Windows 组件管理器，保留重启时机给当前用户。保存工作并重启后再配置后续环境。
-2. 在普通账户运行 `./scripts/platform-host.ps1 -Stage WSL`。首次通过 `wsl -d Ubuntu-24.04` 设置 Linux 用户。在 Linux 主目录检出代码，使用工作流列出的 WebKitGTK、Rust、Python 与 Node 依赖，运行 `npm ci` 和 `npm run tauri dev`。
+2. 安装 Microsoft.WSL 后在普通账户运行 `./scripts/platform-host.ps1 -Stage WSL`。优先校验并导入同目录的 ubuntu-24.04.5-wsl-amd64.wsl，否则在线安装。脚本会为 Ubuntu-24.04 安装 WebKitGTK、编译工具和 Python 等依赖。导入版默认使用 root，请创建普通 Linux 用户后在其主目录检出代码，安装 Rust 和 Node，再运行 `npm ci` 和 `npm run tauri dev`。
 3. 在 D 盘 VirtualMachines 下的 EaseShell 文件夹准备 Ubuntu Desktop 24.04.5.1 amd64 ISO。管理员运行 `./scripts/platform-host.ps1 -Stage Desktop`。脚本校验镜像、创建 4 核 6 GB 内存和 80 GB 动态磁盘的第二代虚拟机。用 Hyper-V 管理器连接，完成 Ubuntu 安装并弹出安装镜像。
 4. 安装 Android Studio 和 Android SDK Command-line Tools，设置 JAVA_HOME 指向 Studio 的 jbr 目录。在 SDK Manager 中确认许可后运行 `./scripts/platform-host.ps1 -Stage Android`。从 Device Manager 启动 EaseShell35。x86_64 模拟器需使用 x86_64 APK，ARM64 APK 用于 ARM64 设备。
+
+模拟器工作流会保存 `android-x86_64-emulator`。下载解压后通过 `adb devices` 确认目标模拟器序列号，再运行 `adb -s <序列号> install -t <APK路径>`。自动化文件操作仅在 CI 临时设备中执行。
 
 ## 手工验收
 
