@@ -166,15 +166,22 @@ FunctionEnd
   Pop $6
 !macroend
 Section
-  GetFullPathName $INSTDIR "$INSTDIR"
-  StrCpy $0 $INSTDIR 2 1
-  ${If} $0 != ":\"
-    !insertmacro Fail BadFolder
-  ${EndIf}
+  ; A new destination need not exist. Reject relative paths and drive roots.
+  StrCpy $8 $INSTDIR 2 1
+  StrCpy $9 $INSTDIR "" 3
+  StrCmp $8 ":\" 0 invalidPath
+  StrCmp $9 "" invalidPath validPath
+  invalidPath:
+    MessageBox MB_ICONSTOP|MB_OK "$(BadFolder)" /SD IDOK
+    SetErrorLevel 15
+    Abort
+  validPath:
   ${If} $previous != ""
     ${If} $INSTDIR != $previous
     ${OrIfNot} ${FileExists} "$INSTDIR\EaseShell.install"
-      !insertmacro Fail BadFolder
+      MessageBox MB_ICONSTOP|MB_OK "$(BadFolder)" /SD IDOK
+      SetErrorLevel 16
+      Abort
     ${EndIf}
   ${ElseIf} ${FileExists} "$INSTDIR\*.*"
     FindFirst $0 $1 "$INSTDIR\*.*"
