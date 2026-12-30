@@ -5,6 +5,11 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "test:windows": "node scripts/platform.mjs windows",
+    "test:linux": "node scripts/platform.mjs linux",
+    "test:android": "node scripts/platform.mjs android",
+    "test:macos": "node scripts/platform.mjs macos",
+    "test:all": "node scripts/platform.mjs all",
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "tauri": "tauri",

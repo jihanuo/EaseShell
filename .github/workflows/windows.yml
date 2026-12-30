@@ -158,7 +158,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.suite == 'mac-intel' && '["macos-26-intel"]' || inputs.suite == 'macos' && '["macos-26-intel","macos-15"]' || (inputs.suite == 'linux' || inputs.suite == 'managers' || inputs.suite == 'linux-files') && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-26-intel","macos-15"]') }}
+        os: ${{ fromJSON(inputs.suite == 'mac-intel' && '["macos-26-intel"]' || inputs.suite == 'macos' && '["macos-26-intel","macos-26"]' || (inputs.suite == 'linux' || inputs.suite == 'managers' || inputs.suite == 'linux-files') && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-26-intel","macos-26"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
