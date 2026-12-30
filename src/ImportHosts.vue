@@ -12,7 +12,7 @@ import {
 import { FileUp, KeyRound, X } from '@lucide/vue'
 import { message, tr } from './i18n'
 import type { Host } from './workspace'
-const props = defineProps<{ groups: string[]; hosts: Host[] }>()
+const props = defineProps<{ groups: string[]; hosts: Host[]; initialGroup?: string }>()
 const emit = defineEmits<{ close: []; imported: [count: number] }>()
 type Row = {
   name: string
@@ -23,7 +23,7 @@ type Row = {
   key_path?: string | null
 }
 const busy = ref(false),
-  group = ref(''),
+  group = ref(props.initialGroup || ''),
   user = ref(''),
   chosen = ref<string[]>([]),
   error = ref('')

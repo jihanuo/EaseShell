@@ -157,6 +157,15 @@ export function settingPages(mobile: boolean): Page[] {
           hint: '连接空闲时定期向服务器发送保活消息。',
           aliases: 'ssh 心跳 heartbeat 断线',
         },
+        {
+          key: 'monitorInterval',
+          label: '主机状态刷新间隔',
+          kind: 'choice',
+          desktop: true,
+          choices: [5, 10, 30].map((n) => option(n, n + ' s')),
+          hint: '开启实时更新后生效。',
+          aliases: 'monitor metrics CPU 内存 性能 监控',
+        },
       ],
     },
     {

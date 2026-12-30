@@ -31,6 +31,43 @@
   color: var(--ink);
   font-synthesis: none;
 }
+.text-actions:popover-open {
+  display: grid;
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 140px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  padding: 4px;
+  border-radius: 6px;
+}
+.text-actions button {
+  text-align: left;
+  padding: 5px 12px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+}
+.text-actions button:enabled:hover {
+  background: var(--wash);
+}
+.text-actions button:disabled {
+  opacity: 0.45;
+}
+.capacity-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--small);
+  color: var(--sub);
+}
+.capacity-line .low {
+  color: var(--danger);
+}
 :root[data-ease='dark'] {
   color-scheme: dark;
   --paper: #17191d;

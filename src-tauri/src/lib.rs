@@ -28,12 +28,21 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 struct Active {
+    monitor: tokio::sync::Mutex<()>,
+    generation: uuid::Uuid,
+    profile: Option<Host>,
     ssh: Session,
     terms: Mutex<HashMap<String, mpsc::Sender<terminal::Input>>>,
     cancel: Mutex<Option<Arc<AtomicBool>>>,
 }
 #[derive(Default)]
 struct App {
+    routes: Mutex<HashMap<String, (String, uuid::Uuid)>>,
+    tunnels: Mutex<HashMap<String, (u16, tokio::task::JoinHandle<()>)>>,
+    #[cfg(windows)]
+    instance_lock: Mutex<Option<std::fs::File>>,
+    launching: tokio::sync::Mutex<()>,
+    initial_host: Mutex<Option<String>>,
     searches: Mutex<HashMap<String, (String, Arc<AtomicBool>)>>,
     temporary: Mutex<HashMap<String, Host>>,
     remote: Mutex<Option<exchange::LocalReference>>,
@@ -48,6 +57,16 @@ struct App {
     controls: Mutex<HashMap<String, Arc<files::TransferControl>>>,
 }
 impl App {
+    fn jump(&self, id: &str) -> R<Option<Arc<Active>>> {
+        let Some((via, generation)) = self.routes.lock().map_err(err)?.get(id).cloned() else {
+            return Ok(None);
+        };
+        let a = self.get(&via)?;
+        if generation != a.generation || a.ssh.is_closed() {
+            return Err("请重新选择跳板机".into());
+        }
+        Ok(Some(a))
+    }
     fn profile(&self, db: &Store, id: &str) -> R<Host> {
         if id.starts_with("temp:") {
             return self
@@ -220,12 +239,36 @@ fn manage(db: State<Store>, state: State<App>, id: String, action: String) -> R<
     }
 }
 #[tauri::command]
-async fn probe(state: State<'_, App>, db: State<'_, Store>, id: String) -> R<(String, bool, bool)> {
+async fn probe(
+    state: State<'_, App>,
+    db: State<'_, Store>,
+    id: String,
+    via: Option<String>,
+) -> R<(String, bool, bool)> {
     state.probes.lock().map_err(err)?.remove(&id);
     let h = state.profile(&db, &id)?;
-    let k = ease_core::identity_with_timeout(&h.address, h.port, db.connection_options()?.timeout)
-        .await
-        .map_err(err)?;
+    if let Some(via) = via {
+        if via == id {
+            return Err("请选择其他主机".into());
+        }
+        let a = state.get(&via)?;
+        state
+            .routes
+            .lock()
+            .map_err(err)?
+            .insert(id.clone(), (via, a.generation));
+    } else {
+        state.routes.lock().map_err(err)?.remove(&id);
+    }
+    let jump = state.jump(&id)?;
+    let k = ease_core::identity_via(
+        &h.address,
+        h.port,
+        db.connection_options()?.timeout,
+        jump.as_ref().map(|a| &a.ssh),
+    )
+    .await
+    .map_err(err)?;
     if state.profile(&db, &id)? != h {
         return Err("配置已变化，请重新连接".into());
     }
@@ -262,13 +305,19 @@ async fn connect(
     #[cfg(desktop)]
     let _ = app;
     let h = state.profile(&db, &login.id)?;
+    let _opening = state.launching.try_lock().map_err(|_| "正在连接")?;
     let temporary = h.id.starts_with("temp:");
     if temporary && (login.remember || login.saved) {
         return Err("请先保存主机，再记住凭据".into());
     }
     if let Ok(active) = state.get(&h.id) {
         if !active.ssh.is_closed() || active.cancel.lock().map_err(err)?.is_some() {
-            return Err("已有连接或传输仍在进行".into());
+            return Err(if active.ssh.is_closed() {
+                "请先核对当前传输状态，再重新连接"
+            } else {
+                "连接已建立，请打开终端"
+            }
+            .into());
         }
     }
     if h.revision != login.revision {
@@ -340,9 +389,18 @@ async fn connect(
         "agent" => Authentication::Agent(h.agent_id.as_deref().ok_or("请选择 SSH Agent 密钥")?),
         _ => return Err("认证方式无效".into()),
     };
+    let jump = state.jump(&h.id)?;
     let ssh = timeout(
         options.timeout + Duration::from_secs(15),
-        Session::configured(&h.address, h.port, &h.user, login.pin, method, options),
+        Session::configured_via(
+            &h.address,
+            h.port,
+            &h.user,
+            login.pin,
+            method,
+            options,
+            jump.as_ref().map(|a| &a.ssh),
+        ),
     )
     .await
     .map_err(err)?
@@ -361,8 +419,11 @@ async fn connect(
         .and_then(|p| storage::remember(&h, &k.fingerprint, &p).err())
         .unwrap_or_default();
     state.sessions.lock().map_err(err)?.insert(
-        h.id,
+        h.id.clone(),
         Arc::new(Active {
+            monitor: Default::default(),
+            generation: uuid::Uuid::new_v4(),
+            profile: Some(h),
             ssh,
             terms: Mutex::default(),
             cancel: Mutex::default(),
@@ -538,12 +599,75 @@ fn cancel(state: State<App>, id: String) -> R<()> {
     Ok(())
 }
 #[tauri::command]
+async fn local_forward(
+    state: State<'_, App>,
+    id: String,
+    destination: Option<(String, u16, u16)>,
+    stop: bool,
+) -> R<Option<u16>> {
+    configure_forward(&state, id, destination, stop)
+}
+fn configure_forward(
+    state: &App,
+    id: String,
+    destination: Option<(String, u16, u16)>,
+    stop: bool,
+) -> R<Option<u16>> {
+    let a = state.get(&id)?;
+    let mut tunnels = state.tunnels.lock().map_err(err)?;
+    tunnels.retain(|_, (_, task)| !task.is_finished());
+    if stop {
+        if let Some((_, task)) = tunnels.remove(&id) {
+            task.abort()
+        }
+        return Ok(None);
+    }
+    if let Some((port, _)) = tunnels.get(&id) {
+        return Ok(Some(*port));
+    }
+    let Some((host, port, local)) = destination else {
+        return Ok(None);
+    };
+    if host.is_empty() || host.len() > 255 || port == 0 || a.ssh.is_closed() {
+        return Err("请检查地址和端口".into());
+    }
+    let listener =
+        std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, local)).map_err(err)?;
+    listener.set_nonblocking(true).map_err(err)?;
+    let bound = listener.local_addr().map_err(err)?.port();
+    let listener = tokio::net::TcpListener::from_std(listener).map_err(err)?;
+    let task = tokio::spawn(async move {
+        let mut clients = tokio::task::JoinSet::new();
+        while !a.ssh.is_closed() {
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(1)) => {},
+                _ = clients.join_next(), if !clients.is_empty() => {},
+                incoming = listener.accept(), if clients.len() < 32 => {
+                    let Ok((mut socket,_)) = incoming else {break};
+                    let active = a.clone();
+                    let target = host.clone();
+                    clients.spawn(async move {
+                        if let Ok(Ok(channel)) = timeout(Duration::from_secs(15),active.ssh.direct(&target,port)).await {
+                            let _ = tokio::io::copy_bidirectional(&mut socket,&mut channel.into_stream()).await;
+                        }
+                    });
+                }
+            }
+        }
+    });
+    tunnels.insert(id, (bound, task));
+    Ok(Some(bound))
+}
+#[tauri::command]
 async fn disconnect(state: State<'_, App>, id: String) -> R<()> {
     let a = state.get(&id)?;
     if a.cancel.lock().map_err(err)?.is_some() {
         return Err("请先完成传输".into());
     }
     state.sessions.lock().map_err(err)?.remove(&id);
+    if let Some((_, task)) = state.tunnels.lock().map_err(err)?.remove(&id) {
+        task.abort()
+    }
     if let Some((_, stop)) = state.searches.lock().map_err(err)?.remove(&id) {
         stop.store(true, Ordering::Relaxed);
     }
@@ -551,6 +675,97 @@ async fn disconnect(state: State<'_, App>, id: String) -> R<()> {
     state.temporary.lock().map_err(err)?.remove(&id);
     a.terms.lock().map_err(err)?.clear();
     let _ = timeout(Duration::from_secs(3), a.ssh.disconnect()).await;
+    Ok(())
+}
+#[tauri::command]
+fn live_sessions(state: State<App>) -> R<Vec<(Host, String, bool, bool)>> {
+    let sessions = state.sessions.lock().map_err(err)?;
+    let mut result = Vec::new();
+    for a in sessions.values() {
+        if let Some(h) = &a.profile {
+            let transferring = a.cancel.lock().map_err(err)?.is_some();
+            result.push((
+                h.clone(),
+                a.generation.to_string(),
+                !a.ssh.is_closed(),
+                transferring,
+            ));
+        }
+    }
+    Ok(result)
+}
+#[tauri::command]
+async fn upload_capacity(
+    state: State<'_, App>,
+    id: String,
+    generation: String,
+    path: String,
+) -> R<Option<u64>> {
+    let a = state.get(&id)?;
+    if a.generation.to_string() != generation || !path.starts_with('/') || path.contains('\0') {
+        return Ok(None);
+    }
+    let bytes = timeout(Duration::from_secs(3), async {
+        let s = a.ssh.sftp().await.ok()?;
+        let info = s.fs_info(path).await.ok()??;
+        if info.fragment_size == 0 {
+            return None;
+        }
+        info.blocks_avail.checked_mul(info.fragment_size)
+    })
+    .await
+    .unwrap_or_default();
+    if !Arc::ptr_eq(&a, &state.get(&id)?) {
+        return Ok(None);
+    }
+    Ok(bytes)
+}
+#[tauri::command]
+async fn monitor_sample(
+    state: State<'_, App>,
+    id: String,
+    generation: String,
+    group: String,
+) -> R<String> {
+    let a = state.get(&id)?;
+    if a.generation.to_string() != generation || a.ssh.is_closed() {
+        return Err("offline".into());
+    }
+    let _guard = a.monitor.try_lock().map_err(|_| "busy")?;
+    let result = a
+        .ssh
+        .monitor(&group)
+        .await
+        .map_err(|e| match e.to_string().as_str() {
+            "unsupported" => "unsupported",
+            "timeout" => "timeout",
+            _ => "unavailable",
+        })?;
+    if !Arc::ptr_eq(&a, &state.get(&id)?) {
+        return Err("offline".into());
+    }
+    Ok(result)
+}
+#[tauri::command]
+fn initial_host(state: State<App>) -> R<Option<String>> {
+    Ok(state.initial_host.lock().map_err(err)?.take())
+}
+#[cfg(desktop)]
+#[tauri::command]
+fn new_workspace(db: State<Store>, id: Option<String>) -> R<()> {
+    let mut cmd = std::process::Command::new(std::env::current_exe().map_err(err)?);
+    cmd.env_remove("EASE_OPEN_PROFILE");
+    if let Some(id) = id {
+        db.get(&id)?;
+        cmd.env("EASE_OPEN_PROFILE", id);
+    }
+    if std::env::args_os().any(|a| a == "--portable") {
+        cmd.arg("--portable");
+    }
+    let mut child = cmd.spawn().map_err(err)?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
     Ok(())
 }
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -593,6 +808,17 @@ pub fn run() {
                 .map(std::path::PathBuf::from)
                 .unwrap_or(dir);
             std::fs::create_dir_all(&dir)?;
+            #[cfg(windows)]
+            {
+                let lock = std::fs::OpenOptions::new()
+                    .create(true)
+                    .truncate(false)
+                    .read(true)
+                    .write(true)
+                    .open(dir.join("instances.lock"))?;
+                lock.try_lock_shared()?;
+                *app.state::<App>().instance_lock.lock().unwrap() = Some(lock);
+            }
             #[cfg(target_os = "android")]
             app.state::<documents::Documents>().prepare()?;
             let file = dir.join("workspace.sqlite3");
@@ -600,6 +826,13 @@ pub fn run() {
                 storage::upgrade_brand(&file)?;
             }
             app.manage(Store::open(&file)?);
+            #[cfg(desktop)]
+            ease_core::set_resume_directory(dir.join("transfer-parts"));
+            #[cfg(desktop)]
+            {
+                *app.state::<App>().initial_host.lock().unwrap() =
+                    std::env::var("EASE_OPEN_PROFILE").ok();
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -663,6 +896,13 @@ pub fn run() {
             probe,
             connect,
             session_alive,
+            live_sessions,
+            monitor_sample,
+            upload_capacity,
+            initial_host,
+            #[cfg(desktop)]
+            new_workspace,
+            local_forward,
             terminal::terminal,
             terminal::close_terminal,
             terminal::input,

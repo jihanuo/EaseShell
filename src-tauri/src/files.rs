@@ -543,7 +543,13 @@ async fn run(state: &App, req: Request, progress: Progress) -> R<Receipt> {
         cancel: stop.clone(),
         pause: ease_core::Pause::new(move |event| {
             let _ = channel.send((0, 0, event));
-        }),
+        })
+        .resumable(format!(
+            "{}:{}:{}",
+            req.id,
+            a.profile.as_ref().map_or(0, |h| h.revision),
+            a.ssh.peer_key()
+        )),
     });
     state
         .controls
@@ -654,7 +660,18 @@ async fn run(state: &App, req: Request, progress: Progress) -> R<Receipt> {
                             }
                         }
                     } else {
-                        job.upload(&s, &local, &parent, &leaf).await.map_err(err)?;
+                        if let Err(e) = job.upload(&s, &local, &parent, &leaf).await {
+                            let reason = err(e);
+                            if !reason.contains("核对")
+                                || reason.contains("续传")
+                                || !job
+                                    .matches_upload(&a.ssh, &local, &remote)
+                                    .await
+                                    .unwrap_or(false)
+                            {
+                                return Err(reason);
+                            }
+                        }
                         count += 1;
                     }
                 } else {
@@ -766,11 +783,30 @@ mod tests {
         state.sessions.lock().unwrap().insert(
             "id".into(),
             Arc::new(crate::Active {
+                monitor: Default::default(),
+                generation: uuid::Uuid::new_v4(),
+                profile: None,
                 ssh,
                 terms: Default::default(),
                 cancel: Default::default(),
             }),
         );
+        let bound = crate::configure_forward(
+            &state,
+            "id".into(),
+            Some((
+                "127.0.0.1".into(),
+                var("EASE_PORT").unwrap().parse().unwrap(),
+                0,
+            )),
+            false,
+        )?
+        .unwrap();
+        assert_eq!(
+            ease_core::probe("127.0.0.1", bound).await.map_err(err)?,
+            var("EASE_FP").unwrap()
+        );
+        crate::configure_forward(&state, "id".into(), None, true)?;
         #[cfg(windows)]
         if let Ok(hwnd) = var("EASE_TEST_EXPLORER") {
             let dirs = crate::desktop::test_destinations(hwnd.parse().map_err(err)?)?;

@@ -17,7 +17,10 @@ const labels: Record<string, string[]> = {
   installing: ['正在下载并验证签名…', 'Downloading and verifying…'],
   latest: ['已是最新版本', 'Up to date'],
   available: ['发现新版本', 'Update available'],
-  busy: ['请先保存文件并断开所有会话，再重试。', 'Save your files and disconnect all sessions first.'],
+  busy: [
+    '请先保存文件、断开会话并关闭其他窗口后重试。',
+    'Save your work, disconnect sessions and close other windows.',
+  ],
   error: ['操作未完成，请重试或查看发布记录。', 'Could not complete the operation. Retry or see Releases.'],
 }
 onMounted(async () => {

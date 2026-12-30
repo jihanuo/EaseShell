@@ -14,6 +14,8 @@ pub struct Profile {
     port: u16,
     key: bool,
     #[serde(default)]
+    production: bool,
+    #[serde(default)]
     key_path: Option<String>,
 }
 #[derive(Serialize, Default)]
@@ -226,7 +228,13 @@ fn insert(db: &Store, profiles: Vec<Profile>, group: &str) -> R<usize> {
     };
     let mut count = 0;
     for h in profiles {
-        count+=tx.execute("INSERT INTO host(id,label,address,port,username,group_id,auth_method,desktop_key_path) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(label COLLATE NOCASE) DO NOTHING",rusqlite::params![uuid::Uuid::new_v4().to_string(),h.name,h.address.trim_end_matches('.').to_ascii_lowercase(),h.port,h.user,gid,if h.key{"key"}else{"password"},h.key_path]).map_err(err)?;
+        count += tx.execute(
+            "INSERT INTO host(id,label,address,port,username,group_id,auth_method,desktop_key_path,production)
+             VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(label COLLATE NOCASE) DO NOTHING",
+            rusqlite::params![uuid::Uuid::new_v4().to_string(), h.name,
+                h.address.trim_end_matches('.').to_ascii_lowercase(), h.port, h.user, gid,
+                if h.key { "key" } else { "password" }, h.key_path, h.production],
+        ).map_err(err)?;
     }
     tx.commit().map_err(err)?;
     Ok(count)
@@ -273,12 +281,14 @@ mod tests {
         let h = &p.hosts[0];
         assert!(h.key && h.port == 2202 && h.user == "dev");
         let db = Store::open(Path::new(":memory:")).map_err(err)?;
-        assert_eq!(insert(&db, p.hosts.clone(), "")?, 2);
         let mut other = p.hosts;
+        other[0].production = true;
+        assert_eq!(insert(&db, other.clone(), "")?, 2);
         other[0].user = "changed".into();
         assert_eq!(insert(&db, other, "")?, 0);
         let all = db.snapshot()?.hosts;
         assert_eq!(all[0].user, "dev");
+        assert!(all[0].production);
         assert!(all[0].key_path.is_none() && all[0].auth == "key");
         Ok(())
     }

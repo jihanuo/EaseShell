@@ -33,6 +33,11 @@ import CommandPalette, { type WorkspaceCommand } from './CommandPalette.vue'
 import RemoteEditor from './RemoteEditor.vue'
 import HostForm from './HostForm.vue'
 import ImportHosts from './ImportHosts.vue'
+import { desktopGuard } from './desktopGuard'
+import HostStatus from './HostStatus.vue'
+import { recordUnfinished, removeTransferRecord, unfinishedTransfers } from './transferHistory'
+import { cache as monitorCache, memory as monitorMemory } from './monitor'
+import { CopyPlus, Activity, RotateCcw } from '@lucide/vue'
 import SecretField from './SecretField.vue'
 import { computed, nextTick, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import {
@@ -207,6 +212,163 @@ const hosts = ref<Host[]>([]),
 const settingsOpen = ref(false)
 const settingsPage = ref<{ back: () => boolean }>()
 const importing = ref(false)
+const viaHosts = reactive(new Map<string, string>())
+function connectVia(h: Host, via?: string) {
+  if (via) viaHosts.set(h.id, via)
+  else viaHosts.delete(h.id)
+  void open(h)
+}
+const tunnelPort = ref<number | null>(null)
+const forward = reactive({ host: '127.0.0.1', port: 8080, local: 0 })
+async function tunnel(h: Host, change = false) {
+  const port = await invoke<number | null>('local_forward', {
+    id: h.id,
+    destination: change && !tunnelPort.value ? [forward.host, forward.port, forward.local] : null,
+    stop: change && !!tunnelPort.value,
+  })
+  tunnelPort.value = port
+}
+async function manageTunnel(h: Host) {
+  draft.value = { ...h }
+  busy.value = true
+  try {
+    await tunnel(h)
+    show('tunnel')
+  } catch (e) {
+    tell(e)
+  } finally {
+    busy.value = false
+  }
+}
+const profileText = ref('')
+const profilesCopied = ref(false)
+function openProfileTransfer() {
+  profileText.value = ''
+  profilesCopied.value = false
+  show('profileTransfer')
+}
+async function copyProfiles() {
+  try {
+    const profiles = hosts.value
+      .filter((h) => !temporary(h))
+      .map(({ name, address, user, port, auth, production }) => ({
+        name,
+        address,
+        user,
+        port,
+        key: auth === 'key',
+        production: !!production,
+      }))
+    await navigator.clipboard.writeText(
+      JSON.stringify({ format: 'EaseShell profiles', version: 1, profiles }, null, 2),
+    )
+    profilesCopied.value = true
+  } catch (e) {
+    problem.value = String(e)
+  }
+}
+const profilePreview = computed(() => {
+  if (!profileText.value || profileText.value.length > 250_000) return
+  try {
+    const data = JSON.parse(profileText.value)
+    if (
+      data?.format !== 'EaseShell profiles' ||
+      data.version !== 1 ||
+      !Array.isArray(data.profiles) ||
+      !data.profiles.length ||
+      data.profiles.length > 500
+    )
+      return
+    const seen = new Set(hosts.value.map((h) => h.name.toLowerCase()))
+    const candidates = []
+    for (const row of data.profiles) {
+      if (
+        !row ||
+        typeof row.name !== 'string' ||
+        typeof row.address !== 'string' ||
+        typeof row.user !== 'string' ||
+        typeof row.key !== 'boolean' ||
+        !Number.isInteger(row.port) ||
+        row.port < 1 ||
+        row.port > 65535 ||
+        [row.name, row.address, row.user].some(
+          (x) => !x.trim() || x.length > 255 || /[\x00-\x1f\x7f]/.test(x),
+        )
+      )
+        return
+      const label = row.name.toLowerCase()
+      if (seen.has(label)) continue
+      seen.add(label)
+      candidates.push({
+        name: row.name,
+        address: row.address,
+        user: row.user,
+        port: row.port,
+        key: row.key,
+        production: row.production === true,
+      })
+    }
+    return { candidates, skipped: data.profiles.length - candidates.length }
+  } catch {
+    return undefined
+  }
+})
+const importGroup = ref(''),
+  menuGroup = ref('')
+watch(importing, (v) => {
+  if (!v) importGroup.value = ''
+})
+function groupTarget(e: MouseEvent) {
+  menuGroup.value =
+    (e.target as HTMLElement).closest<HTMLElement>('[data-host-group]')?.dataset.hostGroup || ''
+}
+function addToGroup() {
+  if (busy.value) return
+  edit()
+  draft.value.group = menuGroup.value
+}
+function importToGroup() {
+  importGroup.value = menuGroup.value
+  importing.value = true
+}
+function refreshHosts() {
+  void reload().catch(tell)
+}
+function newWindow(h?: Host) {
+  void invoke('new_workspace', { id: h?.id ?? null }).catch(tell)
+}
+const statusRef = ref<InstanceType<typeof HostStatus>>()
+const generations = reactive(new Map<string, string>())
+const draftIdentities = reactive(new Map<string, string>())
+watch(
+  () => [...generations.values()],
+  (ids) => {
+    for (const key of monitorCache.keys()) if (!ids.includes(key)) monitorCache.delete(key)
+  },
+)
+type Live = [Host, string, boolean, boolean]
+async function readLive() {
+  const live = await invoke<Live[]>('live_sessions')
+  if (!Array.isArray(live)) return []
+  for (const [h, g, alive] of live) {
+    if (alive) generations.set(h.id, g)
+    else generations.delete(h.id)
+  }
+  return live
+}
+async function viewStatus(h: Host) {
+  const tab = tabs.value.find((t) => !t.pending && t.h.id === h.id && !t.ended)
+  if (!tab) return
+  if (current.value?.h.id !== h.id || current.value?.ended) active.value = tab.id
+  await nextTick()
+  await nextTick()
+  statusRef.value?.show()
+}
+function cpuAlert(h: Host) {
+  const text = language.value === 'en' ? 'CPU above 90% for one minute' : 'CPU 已连续 1 分钟高于 90%'
+  tell(h.name + ' · ' + text)
+  showNotification(text, () => void viewStatus(h))
+}
 const recentHosts = computed(() =>
   [...hosts.value]
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.lastUsed || 0) - (a.lastUsed || 0))
@@ -386,7 +548,7 @@ function receiveDirectory(tab: Tab, uri: string) {
   tab.transferDir = transferDir
   if (tab === splitTerm.value) syncEpoch++
 }
-async function syncFolder(view: View, path: string, term?: Tab) {
+async function syncFolder(view: View, path: string, term?: Tab, sourcePath = path) {
   if (busy.value || modal.value || offline.has(view.id)) return
   if (!path) {
     action('path')
@@ -399,7 +561,7 @@ async function syncFolder(view: View, path: string, term?: Tab) {
   const stale = () =>
     epoch !== syncEpoch ||
     fileTab.value !== tab ||
-    (!term && (source !== host.value || source.path !== path || other.value !== view)) ||
+    (!term && (source !== host.value || source.path !== sourcePath || other.value !== view)) ||
     request !== view.request ||
     modal.value ||
     busy.value ||
@@ -429,6 +591,7 @@ const offline = reactive(new Set<string>())
 async function checkConnection(h: Host) {
   const alive = await invoke<boolean>('session_alive', { id: h.id })
   if (!alive && connected(h)) {
+    generations.delete(h.id)
     offline.add(h.id)
     for (const t of tabs.value) {
       if (t.h.id === h.id && t.id.startsWith('f')) {
@@ -450,9 +613,61 @@ function terminalEnded(t: Tab, message: string) {
   t.running = t.alert = t.integrated = false
   if (dock.value?.tab === t.id) cancelDock()
   t.ended = message
-  void checkConnection(t.h).catch(tell)
+  void checkConnection(t.h)
+    .then((alive) => {
+      if (!alive && current.value === t && !temporary(t.h)) scheduleReconnect(t)
+    })
+    .catch(tell)
+}
+let reconnectTimer = 0
+const reconnecting = ref<string>()
+function cancelReconnect() {
+  clearTimeout(reconnectTimer)
+  reconnecting.value = undefined
+}
+function scheduleReconnect(tab: Tab) {
+  cancelReconnect()
+  reconnecting.value = tab.id
+  reconnectTimer = window.setTimeout(() => {
+    cancelReconnect()
+    const profile = hosts.value.find((h) => h.id === tab.h.id && h.revision === tab.h.revision)
+    if (
+      profile &&
+      current.value === tab &&
+      offline.has(profile.id) &&
+      !hasJob(profile) &&
+      !document.hidden &&
+      navigator.onLine &&
+      !busy.value &&
+      !modal.value &&
+      !editor.value
+    )
+      void open(profile, false, true)
+  }, 2000)
 }
 const isFiles = computed(() => active.value.startsWith('f'))
+const transferRecords = ref<ReturnType<typeof unfinishedTransfers>>([])
+let transferTimer = 0
+function flushTransfers() {
+  clearTimeout(transferTimer)
+  transferTimer = 0
+  recordUnfinished(jobs.value.filter((job) => !job.owner.startsWith('temp:')))
+}
+watch(
+  jobs,
+  () => {
+    if (!transferTimer) transferTimer = window.setTimeout(flushTransfers, 750)
+  },
+  { deep: true },
+)
+function forgetTransferRecord(key: string) {
+  try {
+    removeTransferRecord(key)
+    transferRecords.value = unfinishedTransfers()
+  } catch (e) {
+    tell(e)
+  }
+}
 const queue = computed(() => jobs.value.filter(pending))
 const selected = computed(() => host.value.selected)
 
@@ -463,6 +678,8 @@ const draft = ref(fresh()),
   oldGroup = ref(''),
   newName = ref(''),
   modal = ref(''),
+  autoLogin = ref(false),
+  showProgress = ref(false),
   problem = ref(''),
   busy = ref(false)
 const pin = ref(''),
@@ -477,6 +694,7 @@ const flow = ref<Flow>(),
   toast = ref(''),
   searchShown = ref(false),
   dropPath = ref('')
+const dropPane = ref<number>()
 let loaded = false,
   toastTimer = 0
 function tell(s: unknown) {
@@ -671,7 +889,7 @@ function savePlace(path: string, both = false) {
 function newSnippet() {
   editRecord({ id: '', name: '', data: { kind: 'snippet', body: '' } })
 }
-function saveWorkspace() {
+function workspaceSnapshot(): SavedItem['data'] | undefined {
   const source = tabs.value.filter((t) => !t.pending && !temporary(t.h))
   if (!source.length) return
   const index = (id?: string) => {
@@ -690,10 +908,38 @@ function saveWorkspace() {
     twin: index(t.twin),
     rightTerm: t.rightTerm,
   }))
+  return { kind: 'workspace', tabs: saved, active: index(active.value) ?? 0, ratio: ratio.value }
+}
+const lastWorkspaceKey = 'ease:last-workspace:v1'
+const lastWorkspace = ref<SavedItem['data']>()
+try {
+  const data = JSON.parse(localStorage.getItem(lastWorkspaceKey) ?? 'null')
+  if (data?.kind === 'workspace' && Array.isArray(data.tabs) && data.tabs[data.active]?.host)
+    lastWorkspace.value = data
+} catch {
+  // The named workspaces remain available if browser storage is unavailable.
+}
+watch(workspaceSnapshot, (data) => {
+  if (!data || current.value?.pending) return
+  lastWorkspace.value = data
+  try {
+    localStorage.setItem(lastWorkspaceKey, JSON.stringify(data))
+  } catch {
+    // A snapshot can still be restored in this window.
+  }
+})
+function continueWorkspace() {
+  if (!lastWorkspace.value || tabs.value.length) return
+  restoreGroup({ id: '', name: tr('继续上次工作'), data: lastWorkspace.value })
+  if (current.value?.pending) connectSaved(current.value)
+}
+function saveWorkspace() {
+  const data = workspaceSnapshot()
+  if (!data) return
   editRecord({
     id: '',
     name: '',
-    data: { kind: 'workspace', tabs: saved, active: index(active.value) ?? 0, ratio: ratio.value },
+    data,
   })
 }
 async function saveRecord() {
@@ -1421,7 +1667,10 @@ async function termRequest(tab: Tab, type: TermAction, value = '') {
   }
   if (type === 'download' || type === 'locate') {
     if (value && !pathText(value)) return tell('路径无效')
-    if (type === 'locate' && fileText(value)) return fromTerminal(tab.h, value)
+    const reported = fileText(tab.transferDir || '')
+    const selected = pathText(value)
+    if (type === 'locate' && selected && (fileText(selected) || reported))
+      return fromTerminal(tab.h, fileText(selected) || join(reported, selected))
     termDownload.value = { tab, path: value, locate: type === 'locate', valid: stage(tab.h, tab) }
     return
   }
@@ -1603,6 +1852,29 @@ function switchTab(delta: number, move = false) {
 const commands = computed<WorkspaceCommand[]>(() => {
   const t = current.value
   const actions: WorkspaceCommand[] = []
+  actions.push({ title: tr('迁移主机配置'), icon: Copy, run: openProfileTransfer })
+  if (!android.value) actions.push({ title: tr('新建窗口'), icon: CopyPlus, run: () => newWindow() })
+  if (!android.value && palette.value)
+    for (const [id, generation] of generations) {
+      const data = monitorCache.get(generation)
+      const h = tabs.value.find((t) => t.h.id === id && !t.ended)?.h
+      if (!h || !data?.last) continue
+      const mem = monitorMemory(data.last)
+      const cpu = data.rate.cpu
+      const time = new Date(performance.timeOrigin + data.last.time).toLocaleTimeString()
+      actions.push({
+        title: tr('主机状态') + ' · ' + h.name,
+        detail:
+          'CPU ' +
+          (cpu == null ? '—' : Math.round(cpu) + '%') +
+          ' · RAM ' +
+          (mem ? Math.round(mem.percent) + '%' : '—') +
+          ' · ' +
+          time,
+        icon: Activity,
+        run: () => viewStatus(h),
+      })
+    }
   if (canStore.value) actions.push({ title: tr('保存工作区'), icon: Columns2, run: saveWorkspace })
   if (workspaces.value.length)
     actions.push({ title: tr('打开工作区'), icon: FolderOpen, run: () => showLibrary('workspace') })
@@ -1640,6 +1912,12 @@ const commands = computed<WorkspaceCommand[]>(() => {
     add(tr('从当前目录下载…'), 'download', ArrowDownToLine)
     add(tr('上传到当前目录…'), 'upload', ArrowUpFromLine)
     add(tr('快速选取'), 'quick', Search)
+    actions.push({
+      title: tr('打开或恢复 tmux 会话'),
+      detail: 'tmux new-session -A -s easeshell',
+      icon: Terminal,
+      run: () => prepareInsert(term, 'tmux new-session -A -s easeshell'),
+    })
     if (term.integrated) {
       add(tr('上一条命令'), 'previous', ArrowUp)
       add(tr('下一条命令'), 'next', ArrowDown)
@@ -1651,6 +1929,8 @@ const commands = computed<WorkspaceCommand[]>(() => {
   if (t && temporary(t.h))
     actions.push({ title: tr('保存为主机…'), icon: Plus, run: () => saveTemporary(t.h) })
   if (t && !t.pending && !offline.has(t.h.id)) {
+    if (!android.value && generations.has(t.h.id))
+      actions.push({ title: tr('主机状态'), icon: Activity, run: () => viewStatus(t.h) })
     if (t.id.startsWith('t')) {
       if (twin.value)
         actions.push({ title: tr('拆分为独立标签'), icon: PanelRightClose, run: () => separate(t) })
@@ -1803,6 +2083,16 @@ function hostKeys(e: KeyboardEvent) {
 
   const target = e.target as HTMLElement
   if (e.keyCode === 229 || target?.closest('[role=menu],[role=dialog]')) return
+  if (target?.closest('.ks-nav') && e.key === 'F5') {
+    e.preventDefault()
+    if (!e.repeat) refreshHosts()
+    return
+  }
+  if (
+    target?.closest('.ks-terminal-pane,input,textarea,[contenteditable=true]') &&
+    e.key.toLowerCase() === 'k'
+  )
+    return
   const cmd = e.ctrlKey || e.metaKey
   if (cmd && !e.altKey && e.key.toLowerCase() === 'k') {
     e.preventDefault()
@@ -1817,7 +2107,7 @@ function hostKeys(e: KeyboardEvent) {
       key = e.key.toLowerCase()
     const simple = !cmd && !e.altKey && !e.shiftKey
     let perform: (() => unknown) | undefined
-    if (e.shiftKey && !cmd && !e.altKey && key === 'f10') perform = keyboardMenu
+    if (e.shiftKey && !cmd && !e.altKey && key === 'f10') perform = () => requestAnimationFrame(keyboardMenu)
     else if (simple && key === 'f5') perform = () => action('refresh')
     else if (simple && key === 'f2' && h.selected.length === 1) perform = () => action('rename')
     else if (((simple && key === 'delete') || (mac && e.metaKey && key === 'backspace')) && h.selected.length)
@@ -1957,6 +2247,7 @@ function show(kind: string) {
   problem.value = ''
   newName.value = ''
   modal.value = kind
+  if (kind === 'queue') transferRecords.value = unfinishedTransfers()
 }
 let returnAfterModal: string | undefined
 function afterModal(event: Event) {
@@ -2027,6 +2318,7 @@ async function open(
   credentials?: { secret: string; remember: boolean },
 ) {
   if (busy.value) return
+  cancelReconnect()
   if (connected(h)) {
     busy.value = true
     let alive
@@ -2046,6 +2338,22 @@ async function open(
       return
     }
     if (hasJob(h)) return tell('请先核对当前传输状态，再重新连接')
+  } else {
+    busy.value = true
+    try {
+      const found = (await readLive()).find(([p]) => p.id === h.id)
+      if (found?.[2]) {
+        if (found[0].revision !== h.revision) return tell('主机配置已更改，请先断开原连接')
+        busy.value = false
+        return openTab(found[0], file, extra)
+      }
+      if (found?.[3]) return tell('当前连接仍有传输，请稍后重试')
+    } catch (e) {
+      tell(e)
+      return
+    } finally {
+      busy.value = false
+    }
   }
   replacing = retry?.id ?? ''
   wantFiles.value = file
@@ -2057,24 +2365,32 @@ async function open(
   saved.value = false
   remember.value = !!credentials?.remember
   pin.value = ''
+  autoLogin.value = true
+  const progressTimer = window.setTimeout(() => (showProgress.value = true), 500)
   show('login')
   try {
-    const [identity, known, stored] = await invoke<[string, boolean, boolean]>('probe', { id: h.id })
+    const [identity, known, stored] = await invoke<[string, boolean, boolean]>('probe', {
+      id: h.id,
+      via: viaHosts.get(h.id) ?? null,
+    })
     pin.value = identity
     trusted.value = known
     canUseSaved.value = known && !!stored
     saved.value = canUseSaved.value && !secret.value
-    if (known && (saved.value || secret.value || h.auth === 'agent')) {
+    const linkedKey = h.auth === 'key' && h.keyPath && !android.value
+    if (known && (saved.value || secret.value || h.auth === 'agent' || linkedKey)) {
       busy.value = false
       await submit()
-      return
     }
-    nextTick(() => secretField.value?.focus())
   } catch (e) {
     resetSecret()
     problem.value = String(e)
   } finally {
+    clearTimeout(progressTimer)
+    showProgress.value = false
+    autoLogin.value = false
     busy.value = false
+    if (modal.value === 'login') nextTick(() => secretField.value?.focus())
   }
 }
 let nextOrdinal = 0
@@ -2157,6 +2473,7 @@ function hasJob(h: Host) {
 }
 async function closeTabs(h: Host, id?: string) {
   if (busy.value) return
+  cancelReconnect()
   if ((!id || id.startsWith('f') || !tabs.value.some((t) => t.h.id === h.id && t.id !== id)) && hasJob(h)) {
     action('queue')
     tell('请等待任务结束或取消传输')
@@ -2168,6 +2485,7 @@ async function closeTabs(h: Host, id?: string) {
     busy.value = true
     try {
       await invoke('disconnect', { id: h.id })
+      generations.delete(h.id)
       lastTerm.delete(h.id)
       recent.delete(h.id)
       offline.delete(h.id)
@@ -2242,9 +2560,50 @@ async function load(h: View, path: string, via?: 'past' | 'future') {
     if (n === h.request) h.loading = false
   }
 }
-function nav(p: string) {
+const linkedFolders = ref<{ left: View; right: View; roots: [string, string] }>()
+function toggleLinkedFolders() {
+  if (linkedFolders.value) {
+    linkedFolders.value = undefined
+    syncEpoch++
+    return
+  }
+  const left = fileTab.value?.h
+  const right = fileTab.value?.right
+  if (left?.path && right?.path && !left.error && !right.error && !left.loading && !right.loading)
+    linkedFolders.value = { left, right, roots: [left.path, right.path] }
+}
+watch([active, dual], () => {
+  linkedFolders.value = undefined
+})
+async function nav(p: string) {
+  const source = host.value
+  const peer = other.value
+  const link = linkedFolders.value
   if (fileTab.value) fileTab.value.follow = false
-  void load(host.value, p)
+  const request = source.request + 1
+  await load(source, p)
+  if (
+    !link ||
+    linkedFolders.value !== link ||
+    !peer ||
+    source !== host.value ||
+    source.error ||
+    source.request !== request ||
+    peer !== other.value
+  )
+    return
+  const left = source === link.left
+  if ((left ? link.right : link.left) !== peer) return
+  const root = link.roots[left ? 0 : 1]
+  const prefix = root.endsWith('/') ? root : root + '/'
+  if (source.path !== root && !source.path.startsWith(prefix)) {
+    toggleLinkedFolders()
+    return
+  }
+  const relative = source.path === root ? '' : source.path.slice(prefix.length)
+  const peerRoot = link.roots[left ? 1 : 0]
+  const target = relative ? join(peerRoot, relative) : peerRoot
+  if (target !== peer.path) await syncFolder(peer, target, undefined, source.path)
 }
 function history(v: 'past' | 'future') {
   if (fileTab.value) fileTab.value.follow = false
@@ -2522,6 +2881,30 @@ async function choose(kind: string, external = false, copyAfter = false) {
   }
 }
 const planned = computed(() => (flow.value ? planItems(flow.value, skipExisting.value) : []))
+const capacity = ref<number | null>(),
+  checkingSpace = ref(false)
+const knownSize = computed(() => planned.value.reduce((sum, x) => sum + (x.dir ? 0 : x.size || 0), 0))
+async function checkSpace() {
+  const f = flow.value
+  if (!f?.up || checkingSpace.value) return
+  const generation = generations.get(f.h.id)
+  if (!generation) return
+  checkingSpace.value = true
+  const available = await invoke<number | null>('upload_capacity', {
+    id: f.h.id,
+    generation,
+    path: f.p,
+  }).catch(() => null)
+  if (flow.value === f) {
+    checkingSpace.value = false
+    capacity.value = generations.get(f.h.id) === generation ? (available ?? null) : null
+  }
+}
+watch(flow, (f) => {
+  capacity.value = undefined
+  checkingSpace.value = false
+  if (f?.up && monitorCache.get(generations.get(f.h.id) ?? '')?.live) void checkSpace()
+})
 const failed = computed(() => jobs.value.filter((j) => j.state === '失败' && !j.image && !android.value))
 const hasTerminal = (j: Job) =>
   tabs.value.some(
@@ -2938,6 +3321,8 @@ async function fromTerminal(h: Host, p: string) {
   }
 }
 const titles: Record<string, string> = {
+  tunnel: '本地端口转发',
+  profileTransfer: '迁移主机配置',
   library: '保存内容',
   record: '保存',
   restore: '打开工作区',
@@ -2970,6 +3355,10 @@ const submitLabel = computed(() => {
       return tr('转到路径')
     case 'record':
       return tr('保存')
+    case 'profileTransfer':
+      return tr('导入')
+    case 'tunnel':
+      return tunnelPort.value ? tr('停止转发') : tr('启动转发')
     case 'restore':
       return tr('打开布局')
     case 'insert':
@@ -3006,7 +3395,17 @@ async function submit(andConnect = false) {
   const h = draft.value,
     kind = modal.value
   try {
-    if (kind === 'record') {
+    if (kind === 'tunnel') {
+      await tunnel(h, true)
+      if (tunnelPort.value) return
+    } else if (kind === 'profileTransfer') {
+      const candidates = profilePreview.value?.candidates
+      if (!candidates?.length) return
+      const count = await invoke<number>('import_profiles', { profiles: candidates, group: '' })
+      profileText.value = ''
+      await reload()
+      tell(tr('已导入 {0} 台主机', count))
+    } else if (kind === 'record') {
       await saveRecord()
     } else if (kind === 'removeRecord') {
       await invoke('remove_item', { id: record.value!.id })
@@ -3091,6 +3490,8 @@ async function submit(andConnect = false) {
       }
       secret.value = ''
       const warning = await invoke<string>('connect', { login })
+      draftIdentities.set(h.id, JSON.stringify([h.id, h.address, h.port, h.user, login.pin]))
+      await readLive().catch(tell)
       const profile = hosts.value.find((v) => v.id === h.id)
       if (profile) profile.lastUsed = Date.now()
       offline.delete(h.id)
@@ -3141,6 +3542,7 @@ async function submit(andConnect = false) {
   }
 }
 watch(active, () => {
+  if (reconnecting.value && reconnecting.value !== active.value) cancelReconnect()
   if (android.value) {
     if (!active.value) phonePage.value = 'hosts'
     else if (phonePage.value !== 'sessions') phonePage.value = 'work'
@@ -3186,6 +3588,7 @@ watch(
 )
 let off: UnlistenFn[] = []
 onMounted(async () => {
+  window.addEventListener('pagehide', flushTransfers)
   // The overflow button itself changes the available tab width. Mutate on the next frame.
   let frame = 0
   const sizing = new ResizeObserver(() => {
@@ -3210,6 +3613,15 @@ onMounted(async () => {
   try {
     await reload()
     caps.value = (await invoke<Capabilities>('exchange_capabilities').catch(() => none)) || none
+    if (!android.value) {
+      off.push(desktopGuard())
+      const live = await readLive().catch(() => [])
+      for (const [h, , alive] of live) if (alive && !connected(h)) openTab(h, false, true)
+      if (live.some((v) => v[2])) tell('已恢复连接，新终端已打开')
+      const start = await invoke<string | null>('initial_host').catch(() => null)
+      const profile = hosts.value.find((h) => h.id === start)
+      if (profile) void open(profile, false)
+    }
     if (android.value) {
       document.documentElement.classList.add('phone')
       const fit = () =>
@@ -3307,13 +3719,19 @@ onMounted(async () => {
             (start && start.snapshots.get(target) !== target.request)
           )
             return discard()
-          choosePane(Number(pane.dataset.pane))
+          const paneIndex = Number(pane.dataset.pane)
           const n = el.closest<HTMLElement>('[data-file]')?.dataset.file
           const p =
             n && target.entries.some((e) => e.dir && e.name === n) ? join(target.path, n) : target.path
-          if (!data) dropPath.value = p
+          if (!data) {
+            dropPane.value = paneIndex
+            dropPath.value = p
+          }
           if (data?.Err) tell(data.Err)
-          if (data?.Ok) void receiveObjects(target, p, 'drop', data.Ok, stage(target))
+          if (data?.Ok) {
+            choosePane(paneIndex)
+            void receiveObjects(target, p, 'drop', data.Ok, stage(target))
+          }
         },
       ),
     )
@@ -3322,6 +3740,9 @@ onMounted(async () => {
   }
 })
 onBeforeUnmount(() => {
+  window.removeEventListener('pagehide', flushTransfers)
+  flushTransfers()
+  cancelReconnect()
   stopOutbound()
   off.forEach((fn) => fn())
   window.removeEventListener('keydown', workspaceKeys, true)
@@ -3335,6 +3756,7 @@ onBeforeUnmount(() => {
     @update:model-value="active = String($event)"
     :unmount-on-hide="false"
     class="ks-app"
+    :inert="autoLogin"
     :class="{ compact, folded, android, 'nav-open': mobileNav, 'custom-frame': customFrame }"
     aria-label="EaseShell"
     @pointerdown.capture="leavePath"
@@ -3345,6 +3767,7 @@ onBeforeUnmount(() => {
     <PhoneFrame
       v-if="android"
       ref="phoneFrame"
+      :generation="current ? generations.get(current.h.id) : undefined"
       v-model:page="phonePage"
       v-model:query="sidebarQuery"
       @retry-settings="retrySettings"
@@ -3443,6 +3866,15 @@ onBeforeUnmount(() => {
                     <ContextMenuItem @select="renameTab(id, h)"
                       ><Pencil />{{ tr('重命名标签') }}</ContextMenuItem
                     >
+                    <ContextMenuItem @select="open(h, false, true)"
+                      ><Plus />{{ tr('新建终端') }}</ContextMenuItem
+                    >
+                    <ContextMenuItem v-if="!temporary(h)" @select="newWindow(h)"
+                      ><CopyPlus />{{ tr('在新窗口连接') }}</ContextMenuItem
+                    >
+                    <ContextMenuItem v-if="generations.has(h.id)" @select="viewStatus(h)"
+                      ><Activity />{{ tr('主机状态') }}</ContextMenuItem
+                    >
                     <ContextMenuItem @select="togglePin(id)"
                       ><component :is="pinned ? PinOff : Pin" />{{
                         pinned ? tr('取消固定标签') : tr('固定标签')
@@ -3483,6 +3915,9 @@ onBeforeUnmount(() => {
             </DropdownMenuContent></DropdownMenuPortal
           >
         </DropdownMenuRoot>
+        <button class="ico" :aria-label="tr('新建窗口')" :title="tr('新建窗口')" @click="newWindow()">
+          <CopyPlus />
+        </button>
         <DropdownMenuRoot v-if="tabs.length">
           <DropdownMenuTrigger class="ico" :aria-label="tr('打开会话')" :title="tr('打开会话')"
             ><Plus
@@ -3551,121 +3986,165 @@ onBeforeUnmount(() => {
           <PanelLeftClose />
         </button>
       </div>
-      <div class="ks-hosts">
-        <template v-for="g in groups" :key="g">
-          <CollapsibleRoot
-            v-if="matches(g).length || (g && !sidebarQuery)"
-            :open="!!sidebarQuery || groupOpen[g]"
-            @update:open="groupOpen[g] = $event"
-          >
-            <div class="group-row">
-              <CollapsibleTrigger class="ks-group"
-                ><ChevronRight />{{ g || tr('未分组')
-                }}<span>{{ matches(g).length }}</span></CollapsibleTrigger
-              ><DropdownMenuRoot v-if="g"
-                ><DropdownMenuTrigger class="ico" :aria-label="tr('{0} 分组菜单', g)"
-                  ><Ellipsis /></DropdownMenuTrigger
-                ><DropdownMenuPortal
-                  ><DropdownMenuContent class="ks-pop"
-                    ><DropdownMenuItem @select="group(g)">{{ tr('重命名') }}</DropdownMenuItem
-                    ><DropdownMenuItem @select="group(g, true)">{{
-                      tr('删除分组')
-                    }}</DropdownMenuItem></DropdownMenuContent
-                  ></DropdownMenuPortal
-                ></DropdownMenuRoot
+      <ContextMenuRoot
+        ><ContextMenuTrigger as-child>
+          <div class="ks-hosts" @contextmenu.capture="groupTarget">
+            <template v-for="g in groups" :key="g">
+              <CollapsibleRoot
+                v-if="matches(g).length || (g && !sidebarQuery)"
+                :open="!!sidebarQuery || groupOpen[g]"
+                @update:open="groupOpen[g] = $event"
               >
-            </div>
-            <CollapsibleContent>
-              <ContextMenuRoot v-for="h in matches(g)" :key="h.id">
-                <ContextMenuTrigger as-child>
-                  <div
-                    class="ks-server"
-                    :class="{ current: firstResult ? firstResult.id === h.id : focusedHost === h.id }"
+                <div class="group-row" :data-host-group="g">
+                  <CollapsibleTrigger class="ks-group"
+                    ><ChevronRight />{{ g || tr('未分组')
+                    }}<span>{{ matches(g).length }}</span></CollapsibleTrigger
+                  ><DropdownMenuRoot v-if="g"
+                    ><DropdownMenuTrigger class="ico" :aria-label="tr('{0} 分组菜单', g)"
+                      ><Ellipsis /></DropdownMenuTrigger
+                    ><DropdownMenuPortal
+                      ><DropdownMenuContent class="ks-pop"
+                        ><DropdownMenuItem @select="group(g)">{{ tr('重命名') }}</DropdownMenuItem
+                        ><DropdownMenuItem @select="group(g, true)">{{
+                          tr('删除分组')
+                        }}</DropdownMenuItem></DropdownMenuContent
+                      ></DropdownMenuPortal
+                    ></DropdownMenuRoot
                   >
-                    <button
-                      class="ks-name"
-                      :title="tr(behavior.openFiles ? '{0} · 双击打开文件' : '{0} · 双击打开终端', h.address)"
-                      @click="focusedHost = h.id"
-                      @dblclick="open(h)"
-                      @keydown.enter.prevent="open(h)"
+                </div>
+                <CollapsibleContent @contextmenu.stop>
+                  <ContextMenuRoot v-for="h in matches(g)" :key="h.id">
+                    <ContextMenuTrigger as-child>
+                      <div
+                        class="ks-server"
+                        :class="{ current: firstResult ? firstResult.id === h.id : focusedHost === h.id }"
+                      >
+                        <button
+                          class="ks-name"
+                          :title="
+                            tr(behavior.openFiles ? '{0} · 双击打开文件' : '{0} · 双击打开终端', h.address)
+                          "
+                          @click="focusedHost = h.id"
+                          @dblclick="open(h)"
+                          @keydown.enter.prevent="open(h)"
+                        >
+                          <component
+                            :is="
+                              h.pinned
+                                ? Pin
+                                : h.name.startsWith('gpu')
+                                  ? Cpu
+                                  : h.name.includes('nas')
+                                    ? Database
+                                    : Server
+                            "
+                          /><span>{{ h.name }}</span
+                          ><small v-if="h.production" class="production">{{ tr('生产') }}</small>
+                          <i
+                            v-if="connected(h) && !offline.has(h.id)"
+                            class="ks-live"
+                            :aria-label="tr('已连接')"
+                          ></i>
+                        </button>
+                        <button
+                          class="ico ks-browse"
+                          :aria-label="tr(behavior.openFiles ? '打开 {0} 终端' : '打开 {0} 文件', h.name)"
+                          :title="tr(behavior.openFiles ? '打开终端' : '打开文件')"
+                          @click="open(h, !behavior.openFiles)"
+                        >
+                          <component :is="behavior.openFiles ? Terminal : FolderOpen" />
+                        </button>
+                      </div>
+                    </ContextMenuTrigger>
+                    <ContextMenuPortal
+                      ><ContextMenuContent class="ks-pop" :collision-padding="10">
+                        <ContextMenuItem @select="open(h, false)"
+                          ><Terminal />{{ tr('打开终端') }}</ContextMenuItem
+                        >
+                        <ContextMenuItem @select="open(h, true)"
+                          ><FolderOpen />{{ tr('打开文件') }}</ContextMenuItem
+                        >
+                        <ContextMenuItem v-if="connected(h)" @select="open(h, false, true)"
+                          ><Plus />{{ tr('新建终端') }}</ContextMenuItem
+                        >
+                        <ContextMenuItem @select="newWindow(h)"
+                          ><CopyPlus />{{ tr('在新窗口连接') }}</ContextMenuItem
+                        >
+                        <ContextMenuItem v-if="generations.has(h.id)" @select="manageTunnel(h)">
+                          <ArrowRightLeft />{{ tr('本地端口转发') }}
+                        </ContextMenuItem>
+                        <template v-else>
+                          <ContextMenuItem
+                            v-for="via in hosts.filter(
+                              (item) => item.id !== h.id && generations.has(item.id),
+                            )"
+                            :key="via.id"
+                            @select="connectVia(h, via.id)"
+                          >
+                            <Link2 />{{ tr('通过 {0} 连接', via.name) }}
+                          </ContextMenuItem>
+                          <ContextMenuItem v-if="viaHosts.has(h.id)" @select="connectVia(h)">
+                            {{ tr('直接连接') }}
+                          </ContextMenuItem>
+                        </template>
+                        <ContextMenuItem v-if="generations.has(h.id)" @select="viewStatus(h)"
+                          ><Activity />{{ tr('主机状态') }}</ContextMenuItem
+                        >
+                        <ContextMenuItem v-if="connected(h)" @select="closeTabs(h)"
+                          ><Unplug />{{ tr('断开连接') }}</ContextMenuItem
+                        >
+                        <ContextMenuItem @select="pinHost(h)"
+                          ><component :is="h.pinned ? PinOff : Pin" />{{
+                            h.pinned ? tr('取消置顶') : tr('置顶主机')
+                          }}</ContextMenuItem
+                        >
+                        <ContextMenuItem @select="cloneProfile(h)"
+                          ><Files />{{ tr('复制主机配置') }}</ContextMenuItem
+                        >
+                        <ContextMenuItem @select="copySsh(h)"
+                          ><Copy />{{ tr('复制 SSH 命令') }}</ContextMenuItem
+                        >
+                        <ContextMenuItem @select="edit(h)"><Pencil />{{ tr('编辑主机') }}</ContextMenuItem>
+                        <ContextMenuItem @select="manage(h, 'reset')"
+                          ><ShieldCheck />{{ tr('重置信任') }}</ContextMenuItem
+                        >
+                        <ContextMenuItem v-if="vault" @select="manage(h, 'forget')"
+                          ><KeyRound />{{ tr('删除登录信息') }}</ContextMenuItem
+                        >
+                        <ContextMenuItem @select="manage(h, 'delete')"
+                          ><Trash2 />{{ tr('删除主机') }}</ContextMenuItem
+                        >
+                      </ContextMenuContent></ContextMenuPortal
                     >
-                      <component
-                        :is="
-                          h.pinned
-                            ? Pin
-                            : h.name.startsWith('gpu')
-                              ? Cpu
-                              : h.name.includes('nas')
-                                ? Database
-                                : Server
-                        "
-                      /><span>{{ h.name }}</span
-                      ><small v-if="h.production" class="production">{{ tr('生产') }}</small>
-                      <i
-                        v-if="connected(h) && !offline.has(h.id)"
-                        class="ks-live"
-                        :aria-label="tr('已连接')"
-                      ></i>
-                    </button>
-                    <button
-                      class="ico ks-browse"
-                      :aria-label="tr(behavior.openFiles ? '打开 {0} 终端' : '打开 {0} 文件', h.name)"
-                      :title="tr(behavior.openFiles ? '打开终端' : '打开文件')"
-                      @click="open(h, !behavior.openFiles)"
-                    >
-                      <component :is="behavior.openFiles ? Terminal : FolderOpen" />
-                    </button>
-                  </div>
-                </ContextMenuTrigger>
-                <ContextMenuPortal
-                  ><ContextMenuContent class="ks-pop" :collision-padding="10">
-                    <ContextMenuItem @select="open(h, false)"
-                      ><Terminal />{{ tr('打开终端') }}</ContextMenuItem
-                    >
-                    <ContextMenuItem @select="open(h, true)"
-                      ><FolderOpen />{{ tr('打开文件') }}</ContextMenuItem
-                    >
-                    <ContextMenuItem v-if="connected(h)" @select="open(h, false, true)"
-                      ><Plus />{{ tr('新建终端') }}</ContextMenuItem
-                    >
-                    <ContextMenuItem v-if="connected(h)" @select="closeTabs(h)"
-                      ><Unplug />{{ tr('断开连接') }}</ContextMenuItem
-                    >
-                    <ContextMenuItem @select="pinHost(h)"
-                      ><component :is="h.pinned ? PinOff : Pin" />{{
-                        h.pinned ? tr('取消置顶') : tr('置顶主机')
-                      }}</ContextMenuItem
-                    >
-                    <ContextMenuItem @select="cloneProfile(h)"
-                      ><Files />{{ tr('复制主机配置') }}</ContextMenuItem
-                    >
-                    <ContextMenuItem @select="copySsh(h)"><Copy />{{ tr('复制 SSH 命令') }}</ContextMenuItem>
-                    <ContextMenuItem @select="edit(h)"><Pencil />{{ tr('编辑主机') }}</ContextMenuItem>
-                    <ContextMenuItem @select="manage(h, 'reset')"
-                      ><ShieldCheck />{{ tr('重置信任') }}</ContextMenuItem
-                    >
-                    <ContextMenuItem v-if="vault" @select="manage(h, 'forget')"
-                      ><KeyRound />{{ tr('删除登录信息') }}</ContextMenuItem
-                    >
-                    <ContextMenuItem @select="manage(h, 'delete')"
-                      ><Trash2 />{{ tr('删除主机') }}</ContextMenuItem
-                    >
-                  </ContextMenuContent></ContextMenuPortal
-                >
-              </ContextMenuRoot>
-            </CollapsibleContent>
-          </CollapsibleRoot>
-        </template>
-        <button v-if="quickHost" class="quick-host" @click="quickConnect">
-          <Plus />{{ tr('仅连接这一次') }}
-        </button>
-        <p v-if="sidebarQuery.trim() && !firstResult && !quickHost" class="ks-empty">
-          {{ tr('未找到主机') }}
-        </p>
-        <div v-if="firstResult" class="ks-hints">
-          {{ tr(behavior.openFiles ? 'Enter 文件　Shift+Enter 终端' : 'Enter 终端　Shift+Enter 文件') }}
-        </div>
-      </div>
+                  </ContextMenuRoot>
+                </CollapsibleContent>
+              </CollapsibleRoot>
+            </template>
+            <button v-if="quickHost" class="quick-host" @click="quickConnect">
+              <Plus />{{ tr('仅连接这一次') }}
+            </button>
+            <p v-if="sidebarQuery.trim() && !firstResult && !quickHost" class="ks-empty">
+              {{ tr('未找到主机') }}
+            </p>
+            <div v-if="firstResult" class="ks-hints">
+              {{ tr(behavior.openFiles ? 'Enter 文件　Shift+Enter 终端' : 'Enter 终端　Shift+Enter 文件') }}
+            </div>
+          </div> </ContextMenuTrigger
+        ><ContextMenuPortal
+          ><ContextMenuContent class="ks-pop" :collision-padding="10">
+            <ContextMenuItem @select="addToGroup"><Plus />{{ tr('添加主机') }}</ContextMenuItem>
+            <ContextMenuItem @select="importToGroup"><FileUp />{{ tr('导入 SSH 配置') }}</ContextMenuItem>
+            <ContextMenuItem @select="group()"><FolderPlus />{{ tr('新建分组') }}</ContextMenuItem>
+            <ContextMenuItem v-if="menuGroup" @select="group(menuGroup)"
+              ><Pencil />{{ tr('重命名') }}</ContextMenuItem
+            >
+            <ContextMenuItem v-if="menuGroup" @select="group(menuGroup, true)">{{
+              tr('删除分组')
+            }}</ContextMenuItem>
+            <ContextMenuItem @select="refreshHosts"><RefreshCw />{{ tr('刷新主机列表') }}</ContextMenuItem>
+          </ContextMenuContent></ContextMenuPortal
+        ></ContextMenuRoot
+      >
       <div class="ks-bottom">
         <button
           class="ks-transfer"
@@ -3780,6 +4259,9 @@ onBeforeUnmount(() => {
               <FolderOpen />{{ tr('文件') }}
             </button>
           </div>
+          <button v-if="lastWorkspace" class="launch-action" @click="continueWorkspace">
+            <RotateCcw />{{ tr('继续上次工作') }}
+          </button>
           <button v-if="workspaces.length" class="launch-action" @click="showLibrary('workspace')">
             <Columns2 />{{ tr('打开工作区…') }}
           </button>
@@ -3895,6 +4377,7 @@ onBeforeUnmount(() => {
           </button>
         </TerminalPane>
         <div class="ks-status" v-if="!android || t.ended">
+          <div v-if="!android && t.id === active && !t.ended" id="monitor-slot" />
           <span class="ks-user"
             ><i v-if="t.ready && !t.ended" class="ks-live" />{{
               offline.has(t.h.id)
@@ -3904,6 +4387,9 @@ onBeforeUnmount(() => {
           >
           <button v-if="t.ended" class="pty-retry" :disabled="busy" @click="open(t.h, false, false, t)">
             <RefreshCw />{{ tr('重新连接') }}
+          </button>
+          <button v-if="reconnecting === t.id && t.id === active" @click="cancelReconnect">
+            {{ tr('取消自动重连') }}
           </button>
           <button v-if="queue.length" class="ks-joblink" @click="action('queue')">
             {{ queue[0].host }} · {{ message(queue[0].state) }} {{ queue[0].progress }}%
@@ -4104,6 +4590,16 @@ onBeforeUnmount(() => {
               </button>
               <button
                 class="ico"
+                :aria-label="tr('双栏同步浏览')"
+                :title="tr('双栏同步浏览')"
+                :aria-pressed="!!linkedFolders"
+                :disabled="busy || !host.path || !other?.path"
+                @click="toggleLinkedFolders"
+              >
+                <Link2 />
+              </button>
+              <button
+                class="ico"
                 :aria-label="tr('同步到另一栏')"
                 :title="tr('同步到另一栏')"
                 :disabled="busy || !host.path || host.loading"
@@ -4284,7 +4780,7 @@ onBeforeUnmount(() => {
                 :aria-pressed="selected.includes(entry.name)"
                 :class="{
                   delivered: host.highlight === entry.name,
-                  dropinto: i === side && dropPath === join(host.path, entry.name),
+                  dropinto: i === dropPane && dropPath === join(host.path, entry.name),
                 }"
                 @click="pick(entry, $event)"
                 @dblclick="!android && openEntry(entry)"
@@ -4318,7 +4814,7 @@ onBeforeUnmount(() => {
               </p>
             </div>
           </FileMenu>
-          <div v-if="dropPath && side === i" class="ks-drop">
+          <div v-if="dropPath && dropPane === i" class="ks-drop">
             {{ dragCount ? tr('上传 {0} 到', countLabel('项', dragCount)) : tr('上传到') }} {{ host.user }}@{{
               host.name
             }}
@@ -4327,6 +4823,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="ks-status">
+          <div v-if="i === side" id="monitor-slot" />
           <span class="ks-user"
             ><i v-if="!host.error" class="ks-live"></i>{{ host.error ? tr('文件连接异常') : 'SFTP' }} ·
             {{ host.user }}@{{ host.name }}</span
@@ -4398,8 +4895,19 @@ onBeforeUnmount(() => {
       <button class="ico" :aria-label="tr('关闭')" @click="toast = ''"><X /></button>
     </div>
     <div v-else-if="toast && !dock && !modal" class="ks-toast" role="status">{{ message(toast) }}</div>
+    <HostStatus
+      v-if="!android && current && !current.pending && !current.ended && generations.has(current.h.id)"
+      ref="statusRef"
+      @alert="cpuAlert(current.h)"
+      :key="[generations.get(current.h.id), active, side, dual].join(':')"
+      :id="current.h.id"
+      :name="current.h.name"
+      :generation="generations.get(current.h.id)!"
+      :interval="behavior.monitorInterval"
+    />
     <ImportHosts
       v-if="importing"
+      :initial-group="importGroup"
       :groups="groups"
       :hosts="hosts"
       @close="importing = false"
@@ -4422,10 +4930,12 @@ onBeforeUnmount(() => {
       :id="editor.view.id"
       :host="editor.view.name"
       :path="editor.path"
+      :draft-scope="draftIdentities.get(editor.view.id)"
       @close="editor = undefined"
       @refresh="refreshEditorDirectory"
     />
-    <DialogRoot :open="!!modal" @update:open="!$event && closeModal()">
+    <div v-if="showProgress" class="ks-toast" role="status">{{ tr('正在连接…') }}</div>
+    <DialogRoot :open="!!modal && !autoLogin" @update:open="!$event && closeModal()">
       <DialogPortal>
         <DialogOverlay class="ks-overlay" />
         <DialogContent
@@ -4478,7 +4988,39 @@ onBeforeUnmount(() => {
           </button>
           <form @submit.prevent="submit(modal === 'host' && (!draft.id || !!secret))">
             <fieldset :disabled="busy">
-              <template v-if="modal === 'record' && record">
+              <template v-if="modal === 'tunnel'">
+                <p>{{ draft.name }}</p>
+                <p v-if="tunnelPort">127.0.0.1:{{ tunnelPort }}</p>
+                <template v-else>
+                  <label class="ks-field"
+                    >{{ tr('目标地址') }}<input required v-model.trim="forward.host"
+                  /></label>
+                  <label class="ks-field"
+                    >{{ tr('目标端口')
+                    }}<input type="number" min="1" max="65535" required v-model.number="forward.port"
+                  /></label>
+                  <label class="ks-field"
+                    >{{ tr('本地端口（0 自动分配）')
+                    }}<input type="number" min="0" max="65535" required v-model.number="forward.local"
+                  /></label>
+                </template>
+              </template>
+              <template v-else-if="modal === 'profileTransfer'">
+                <button type="button" class="ks-btn" @click="copyProfiles">
+                  <Copy />{{ tr('导出主机配置') }}
+                </button>
+                <small v-if="profilesCopied" role="status">{{ tr('已复制主机配置') }}</small>
+                <label class="ks-field">
+                  {{ tr('粘贴要导入的主机配置') }}
+                  <textarea v-model="profileText" rows="6" maxlength="250000" spellcheck="false" />
+                </label>
+                <p v-if="profilePreview">
+                  {{ tr('可导入 {0} 台主机', profilePreview.candidates.length) }} ·
+                  {{ tr('跳过 {0} 个同名主机', profilePreview.skipped) }}
+                </p>
+                <p v-else-if="profileText">{{ tr('配置格式无效') }}</p>
+              </template>
+              <template v-else-if="modal === 'record' && record">
                 <label class="ks-field"
                   >{{ tr('名称')
                   }}<input
@@ -4709,6 +5251,16 @@ onBeforeUnmount(() => {
                   {{ flow.h.user }}@{{ flow.h.name }} · {{ flow.p }}
                 </div>
                 <p v-if="flow.destination">{{ tr('本机 ·') }} {{ flow.destination }}</p>
+                <div v-if="flow.up && generations.has(flow.h.id)" class="capacity-line">
+                  <button type="button" class="ks-link" :disabled="checkingSpace" @click="checkSpace">
+                    {{ checkingSpace ? '…' : tr('检查可用空间') }}
+                  </button>
+                  <span v-if="capacity === null">{{ tr('服务器未提供容量') }}</span>
+                  <span v-else-if="capacity != null" :class="{ low: capacity < knownSize }"
+                    >{{ capacity < knownSize ? tr('可用空间不足') : tr('可用空间') }} ·
+                    {{ format(capacity) }}</span
+                  >
+                </div>
                 <div class="m4-summary">
                   <b
                     >{{ countLabel('项', planned.length) }} ·
@@ -4757,7 +5309,22 @@ onBeforeUnmount(() => {
                     }}</label
                   >
                 </div>
-                <div v-if="!jobs.length" class="ks-empty"><Inbox />{{ tr('暂无传输任务') }}</div>
+                <div v-if="!jobs.length && !transferRecords.length" class="ks-empty">
+                  <Inbox />{{ tr('暂无传输任务') }}
+                </div>
+                <section v-for="batch in transferRecords" :key="batch.key" class="ks-job">
+                  <div class="m4-summary">
+                    <b>{{ tr('其他窗口的传输记录') }} · {{ new Date(batch.updated).toLocaleString() }}</b>
+                    <button type="button" class="ks-link" @click="forgetTransferRecord(batch.key)">
+                      {{ tr('移除记录') }}
+                    </button>
+                  </div>
+                  <div v-for="(receipt, index) in batch.receipts" :key="index">
+                    {{ receipt.host }} · {{ receipt.upload ? '↑' : '↓' }} {{ receipt.names.join(', ') }} ·
+                    {{ receipt.path }} · {{ receipt.progress }}%
+                  </div>
+                  <small>{{ tr('核对目标后重新传输') }}</small>
+                </section>
                 <div class="m4-summary" v-if="jobs.length">
                   <b>{{ countLabel('项', jobs.length) }}　{{ summary }}</b>
                   <button type="button" class="ks-link" v-if="failed.length" @click="retry(failed)">
@@ -4969,7 +5536,10 @@ onBeforeUnmount(() => {
                   v-if="modal !== 'host' || !secret"
                   :type="modal === 'host' ? 'button' : 'submit'"
                   @click="modal === 'host' && submit(false)"
-                  :disabled="modal === 'login' && !pin"
+                  :disabled="
+                    (modal === 'login' && !pin) ||
+                    (modal === 'profileTransfer' && !profilePreview?.candidates.length)
+                  "
                   class="ks-btn"
                   :class="{ main: modal !== 'host' || draft.id, destructive: change?.kind === 'remove' }"
                 >

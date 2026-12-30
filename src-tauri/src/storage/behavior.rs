@@ -9,6 +9,7 @@ pub struct Behavior {
     default_auth: String,
     connect_timeout: u8,
     keep_alive: u8,
+    monitor_interval: u8,
     font: String,
     line_height: u8,
     cursor: String,
@@ -40,6 +41,7 @@ impl Default for Behavior {
             default_auth: "password".into(),
             connect_timeout: 15,
             keep_alive: 15,
+            monitor_interval: 5,
             font: "auto".into(),
             line_height: 114,
             cursor: "block".into(),
@@ -78,6 +80,7 @@ impl Behavior {
         matches!(self.default_auth.as_str(), "password" | "key" | "agent")
             && matches!(self.connect_timeout, 5 | 10 | 15 | 30 | 60)
             && matches!(self.keep_alive, 0 | 15 | 30 | 60 | 120)
+            && matches!(self.monitor_interval, 5 | 10 | 30)
             && matches!(
                 self.font.as_str(),
                 "auto"
@@ -144,6 +147,7 @@ mod tests {
         assert!(serde_json::from_str::<Behavior>(r#"{"password":"unexpected"}"#).is_err());
         for raw in [
             r#"{"font":"invalid"}"#,
+            r#"{"monitorInterval":1}"#,
             r#"{"editorSize":31}"#,
             r#"{"scrollback":50001}"#,
             r#"{"lineHeight":0}"#,

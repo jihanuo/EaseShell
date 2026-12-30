@@ -9,6 +9,7 @@ export const defaults = {
   defaultAuth: 'password' as 'password' | 'key' | 'agent',
   connectTimeout: 15,
   keepAlive: 15,
+  monitorInterval: 5,
   font: 'auto',
   lineHeight: 114,
   cursor: 'block' as 'block' | 'bar' | 'underline',

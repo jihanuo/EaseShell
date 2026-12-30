@@ -103,6 +103,31 @@ try {
   await dialog.waitFor({ state: 'hidden' })
   const manual = await page.evaluate(() => window.lastLogin)
   assert.ok(!manual.saved && !manual.remember && manual.secret === 'manual-sample')
+  await page.addInitScript((host) => {
+    window.fixtureHosts = [host]
+    window.holdLogin = true
+  }, profile)
+  await page.reload({ timeout: 60000 })
+  await page.locator('.ks-name').first().dblclick()
+  await page.waitForFunction(() => !!window.finishLogin)
+  assert.equal(await dialog.count(), 0)
+  const automatic = await page.evaluate(() => window.lastLogin)
+  assert.equal(automatic.secret, '')
+  assert.ok(!automatic.saved && !automatic.remember && !automatic.accept)
+  await page.evaluate(() => window.finishLogin())
+  await page.waitForFunction(() => window.terminalStarts > 0)
+  assert.equal(await dialog.count(), 0)
+  await page.reload({ timeout: 60000 })
+  await page.evaluate(() => {
+    window.holdLogin = false
+    window.keyLocked = true
+  })
+  await page.locator('.ks-name').first().dblclick()
+  await dialog.getByText('无法读取私钥，请检查文件和口令').waitFor()
+  await set('私钥口令（可留空）', 'test-phrase')
+  await button(dialog, '连接').click()
+  await page.waitForFunction(() => window.terminalStarts > 0)
+  assert.equal(await page.evaluate(() => window.lastLogin.secret), 'test-phrase')
   assert.deepEqual(errors, [])
   console.log('Profile parsing, authentication, saved sign-in, manual fallback, trust, pin and import passed')
 } finally {

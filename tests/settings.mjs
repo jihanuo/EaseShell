@@ -46,6 +46,7 @@ await desktop(
     await set('defaultAuth', '私钥')
     await set('connectTimeout', '30 s')
     await set('keepAlive', '60 s')
+    await set('monitorInterval', '10 s')
     await nav('终端')
     await set('terminalTheme', 'Tokyo Night')
     await set('cursor', '竖线')
@@ -123,7 +124,8 @@ await desktop(
         /[\u4e00-\u9fff]/u,
       )
     }
-    assert.equal(desktopOptions.size, 32)
+    assert.equal(desktopOptions.size, 33)
+    assert.ok(desktopOptions.has('monitorInterval'))
     await nav('Editor')
     await set('editorSize', '21 px')
     await flip('wrap')
@@ -136,6 +138,7 @@ await desktop(
     assert.equal((await saved()).editorSize, 0)
     const final = await saved()
     assert.deepEqual([final.defaultAuth, final.connectTimeout, final.keepAlive], ['key', 30, 60])
+    assert.equal(final.monitorInterval, 10)
     assert.deepEqual(
       [
         final.openFiles,

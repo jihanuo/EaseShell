@@ -129,6 +129,58 @@ test('directory reports must be local to the session and commands remain quoted'
   assert.equal(folderCommand('/dir\nnext'), '')
 })
 import assert from 'node:assert/strict'
+import { parseSample, rates, memory, volumes, monitorCache, alarmStep } from '../src/monitor.ts'
+
+test('GPU utilization ignores unavailable readings and reports the busiest GPU', () => {
+  const gpu = (values) => parseSample('@mem\nMemTotal: 100 kB\n@gpu\n' + values, 1).gpu
+  assert.equal(gpu('N/A\n-1\n101'), undefined)
+  assert.equal(gpu('0'), 0)
+  assert.equal(gpu(' 47\nN/A\n88\n12'), 88)
+})
+
+test('Linux host snapshots use deltas, exclude guest ticks and reset on reboot', () => {
+  const make = (i, uptime = 100 + i) =>
+    parseSample(
+      '@cpu\ncpu ' +
+        350 * i +
+        ' 0 0 ' +
+        600 * i +
+        ' ' +
+        50 * i +
+        ' 0 0 0 ' +
+        100 * i +
+        ' 0\ncpu0 0\n@mem\nMemTotal: 16 kB\nMemAvailable: 6 kB\n@up\n' +
+        uptime +
+        ' 0\n@net\neth0: ' +
+        10485760 * i +
+        ' 0 0 0 0 0 0 0 ' +
+        1024 * i,
+      5000 * i,
+    )
+  const first = make(0),
+    next = make(1)
+  assert.equal(rates(first).cpu, undefined)
+  assert.equal(rates(next, first).cpu, 35)
+  assert.equal(memory(next).percent, 62.5)
+  assert.equal(rates(next, first).network.get('eth0')[0], 2097152)
+  assert.equal(rates(make(2, 1), next).cpu, undefined)
+  assert.equal(rates(make(20), first).network.size, 0)
+  assert.throws(() => parseSample('permission denied', 1))
+  assert.equal(volumes('/dev/test 100 36 59 38% /with space')[0].available, 59)
+})
+test('CPU alarm requires sustained load, resets after a gap and deduplicates', () => {
+  const { alarm } = monitorCache()
+  assert.equal(alarmStep(alarm, 98, 1), false)
+  alarmStep(alarm, undefined, 50000)
+  assert.equal(alarmStep(alarm, 98, 60001), false)
+  assert.equal(alarmStep(alarm, 98, 120001), true)
+  assert.equal(alarmStep(alarm, 98, 130001), false)
+  alarmStep(alarm, 60, 140001)
+  alarmStep(alarm, 60, 170001)
+  assert.equal(alarm.raised, false)
+  alarmStep(alarm, 98, 180001)
+  assert.equal(alarmStep(alarm, 98, 240001), false)
+})
 import { available, folderState, join, pending, format } from '../src/workspace.ts'
 import { terminalThemes, terminalScheme, themeId } from '../src/terminalThemes.ts'
 test('terminal presets have full ANSI palettes and readable default text', () => {

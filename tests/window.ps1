@@ -1,5 +1,7 @@
 ﻿param([string]$Archive='')
 $ErrorActionPreference='Stop'
+$MonitorSmoke=$env:EASE_MONITOR_SMOKE -eq '1'
+if($MonitorSmoke -and !$Archive){throw 'Use an isolated portable archive'}
 Add-Type -AssemblyName UIAutomationClient
 if(!$env:EASE_TMP){throw 'Run this test through tests/loopback.py'}
 $env:EASE_TEST_DATA=Join-Path $env:EASE_TMP 'profile'
@@ -136,6 +138,40 @@ public static class EaseWindowState {
  Write-Output 'Trust confirmation without raw key passed'
  Set-InputField '密码' $env:EASE_PASSWORD
  Invoke-Button '信任并连接'
+ if($MonitorSmoke){
+   Invoke-Button '主机状态'
+   for($i=0;$i -lt 40;$i++){
+     if(Get-Elements | Where-Object {$_.Current.Name -like '*38%*'}){break}
+     Start-Sleep -Milliseconds 300
+   }
+   if($i -eq 40){throw 'Missing disk sample'}
+   Write-Output 'Native monitoring over authenticated SSH passed'
+   Invoke-Button '详细信息'
+   Invoke-Button '停止监控'
+   $other=$null
+   try{
+     Invoke-Button '新建窗口'
+     for($i=0;$i -lt 50;$i++){
+       $other=Get-Process -Name easeshell -ErrorAction SilentlyContinue | Where-Object {$_.Id -ne $app.Id -and $_.Path -eq $binary} | Select-Object -First 1
+       if($other){break}
+       Start-Sleep -Milliseconds 250
+     }
+     if(!$other){throw 'No independent child window'}
+     $parentRoot=$root
+     $root=Wait-EaseTestWindow $other
+     $null=Find-Element '新建窗口' 'Button'
+     $null=$other.CloseMainWindow()
+     if(!$other.WaitForExit(8000)){throw 'Second window did not close'}
+     $root=$parentRoot
+     $null=Find-Element 'SSH · web-dev' 'Text'
+     Invoke-Button '打开文件'
+     $null=Find-Element '断开连接' 'Button'
+     Write-Output 'Independent window closed, first window and SSH session retained'
+   }finally{
+     if($other -and !$other.HasExited){$null=$other.CloseMainWindow()}
+   }
+   return
+ }
  if($exchange) {
    Start-Sleep -Seconds 2
    $local=Join-Path $env:EASE_TMP '源 文件'

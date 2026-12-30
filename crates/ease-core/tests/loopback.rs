@@ -8,6 +8,111 @@ use std::{
 use tokio::time::{timeout, Duration};
 #[tokio::test]
 #[ignore = "launch via tests/loopback.py"]
+async fn resume_roundtrip() -> Result<()> {
+    async fn login() -> Result<Session> {
+        Session::login(
+            "127.0.0.1",
+            env::var("EASE_PORT")?.parse()?,
+            "demo",
+            env::var("EASE_FP")?,
+            env::var("EASE_PASSWORD")?,
+            None,
+        )
+        .await
+    }
+    let local = PathBuf::from(env::var("EASE_TMP")?);
+    set_resume_directory(local.join("checkpoints"));
+    let remote = local.join("remote");
+    let bytes: Vec<u8> = (0..512 * 1024).map(|i| (i % 251) as u8).collect();
+    let src = local.join("source.bin");
+    let dst = local.join("output.bin");
+    std::fs::write(&src, &bytes)?;
+    let checks = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observed = checks.clone();
+    let gate = Pause::new(move |phase| {
+        if phase == "checking" {
+            observed.fetch_add(1, Ordering::Relaxed);
+        }
+    })
+    .resumable("fixture".into());
+    let transfer = Transfer {
+        pause: Some(&gate),
+        cancel: &AtomicBool::new(false),
+        progress: &|_, _| {},
+    };
+    let first = login().await?;
+    std::fs::write(remote.join("offline"), [])?;
+    ensure!(transfer
+        .upload(&first.sftp().await?, &src, "/", "source.bin")
+        .await
+        .is_err());
+    std::fs::remove_file(remote.join("offline"))?;
+    let second = login().await?;
+    let s = second.sftp().await?;
+    transfer.upload(&s, &src, "/", "source.bin").await?;
+    ensure!(std::fs::read(remote.join("source.bin"))? == bytes);
+    std::fs::write(remote.join("interrupt-download"), [])?;
+    ensure!(transfer.download(&s, "/source.bin", &dst).await.is_err());
+    std::fs::remove_file(remote.join("interrupt-download"))?;
+    let third = login().await?;
+    transfer
+        .download(&third.sftp().await?, "/source.bin", &dst)
+        .await?;
+    ensure!(std::fs::read(dst)? == bytes);
+    ensure!(checks.load(Ordering::Relaxed) == 2);
+    ensure!(transfer.matches_upload(&third, &src, "/source.bin").await?);
+    let lost = transfer
+        .upload(&third.sftp().await?, &src, "/", "lost-confirmation.bin")
+        .await;
+    ensure!(lost.is_err());
+    ensure!(transfer
+        .matches_upload(&third, &src, "/lost-confirmation.bin")
+        .await?);
+    std::fs::write(&src, vec![0; bytes.len()])?;
+    ensure!(!transfer.matches_upload(&third, &src, "/source.bin").await?);
+    Ok(())
+}
+#[tokio::test]
+#[ignore = "launch via tests/loopback.py"]
+async fn monitored_session() -> Result<()> {
+    let session = Session::login(
+        "127.0.0.1",
+        env::var("EASE_PORT")?.parse()?,
+        "demo",
+        env::var("EASE_FP")?,
+        env::var("EASE_PASSWORD")?,
+        None,
+    )
+    .await?;
+    let term = session.shell(80, 24).await?;
+    let port = env::var("EASE_PORT")?.parse()?;
+    let pin = identity_via("127.0.0.1", port, Duration::from_secs(5), Some(&session))
+        .await?
+        .fingerprint;
+    ensure!(pin == env::var("EASE_FP")?);
+    let nested = Session::configured_via(
+        "127.0.0.1",
+        port,
+        "demo",
+        pin,
+        Authentication::Password(env::var("EASE_PASSWORD")?),
+        ConnectionOptions::default(),
+        Some(&session),
+    )
+    .await?;
+    ensure!(!list(&nested.sftp().await?, "/").await?.is_empty());
+    nested.disconnect().await?;
+    let sftp = session.sftp().await?;
+    ensure!(session.monitor("sample").await?.starts_with("@cpu"));
+    ensure!(session.monitor("disks").await?.contains("38%"));
+    ensure!(session.monitor("custom").await.is_err());
+    ensure!(!list(&sftp, "/").await?.is_empty());
+    term.close().await?;
+    session.disconnect().await?;
+    Ok(())
+}
+#[tokio::test]
+#[ignore = "launch via tests/loopback.py"]
 async fn file_actions() -> Result<()> {
     use operations::{apply, Action::*, Change};
     let session = Session::login(

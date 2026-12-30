@@ -127,7 +127,7 @@ mod tests {
             authenticate(&mut ssh, "demo", &options[0].0, &mut agent).await
         })
         .await??;
-        let session = crate::Session(ssh);
+        let session = crate::Session(ssh, std::env::var("EASE_FP")?);
         let s = session.sftp().await?;
         assert!(s.metadata("/welcome.txt").await?.is_regular());
         Ok(())

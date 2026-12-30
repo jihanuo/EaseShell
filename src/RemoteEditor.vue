@@ -6,7 +6,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { behavior } from './settings'
 import { tr, message } from './i18n'
-const props = defineProps<{ id: string; path: string; host: string }>()
+const props = defineProps<{ id: string; path: string; host: string; draftScope?: string }>()
 const emit = defineEmits<{ close: []; refresh: [] }>()
 type Doc = { text: string; encoding: string; eol: string; revision: string }
 const original = ref<Doc>(),
@@ -30,10 +30,74 @@ const dirty = computed(
   () =>
     !!draft.value &&
     (original.value?.text !== draft.value.text ||
+      original.value.revision !== draft.value.revision ||
       original.value.encoding !== draft.value.encoding ||
       original.value.eol !== draft.value.eol),
 )
 const target = { id: props.id, path: props.path }
+const draftKey = props.draftScope
+  ? 'ease:editor-draft:v1:' + JSON.stringify([props.draftScope, props.path])
+  : ''
+const recoverable = ref<Doc>()
+const remoteVersion = ref<Doc>()
+const comparing = ref(false)
+const keepDraft = ref(false)
+let lastWrite: string | null = null
+
+function loadDraft() {
+  if (!draftKey) return
+  try {
+    lastWrite = localStorage.getItem(draftKey)
+    const value = JSON.parse(lastWrite ?? 'null')
+    if (value && ['text', 'encoding', 'eol', 'revision'].every((k) => typeof value[k] === 'string'))
+      recoverable.value = value
+  } catch {
+    // Remote editing remains available when local storage is unavailable.
+  }
+}
+function storeDraft() {
+  if (!draftKey) return
+  try {
+    if (localStorage.getItem(draftKey) !== lastWrite) {
+      keepDraft.value = false
+      status.value = tr('另一窗口已更新本机草稿')
+      return
+    }
+    if (!dirty.value || !draft.value) {
+      localStorage.removeItem(draftKey)
+      lastWrite = null
+      recoverable.value = undefined
+    } else {
+      const next = JSON.stringify(draft.value)
+      localStorage.setItem(draftKey, next)
+      lastWrite = next
+    }
+  } catch {
+    keepDraft.value = false
+    status.value = tr('无法保存本机草稿')
+  }
+}
+function restoreDraft() {
+  if (!recoverable.value || !original.value) return
+  draft.value = { ...recoverable.value }
+  recoverable.value = undefined
+  keepDraft.value = true
+}
+function forgetDraft() {
+  try {
+    if (localStorage.getItem(draftKey) === lastWrite) localStorage.removeItem(draftKey)
+    lastWrite = null
+  } catch {
+    status.value = tr('无法清除本机草稿')
+  }
+}
+watch(
+  draft,
+  () => {
+    if (keepDraft.value) storeDraft()
+  },
+  { deep: true, flush: 'post' },
+)
 let off: (() => void) | undefined
 let guard = Promise.resolve()
 function protect(value: boolean) {
@@ -47,10 +111,12 @@ watch(dirty, protect, { flush: 'sync' })
 onMounted(async () => {
   if (isTauri()) off = await listen('editor-close', () => request('close'))
   await read()
+  loadDraft()
 })
 onBeforeUnmount(() => off?.())
 async function read(hint = 'auto') {
   busy.value = tr('正在读取文件…')
+  remoteVersion.value = undefined
   error.value = status.value = confirm.value = ''
   try {
     const data = await invoke<Doc>('read_document', { ...target, hint })
@@ -71,6 +137,7 @@ async function save() {
   if (!dirty.value || !draft.value || busy.value || confirm.value) return
   busy.value = tr('正在保存…')
   error.value = status.value = ''
+  remoteVersion.value = undefined
   try {
     const revision = await invoke<string>('save_document', { ...target, document: { ...draft.value } })
     draft.value.revision = revision
@@ -86,6 +153,21 @@ async function save() {
     busy.value = ''
   }
 }
+async function compareRemote() {
+  if (comparing.value) return
+  if (remoteVersion.value) {
+    remoteVersion.value = undefined
+    return
+  }
+  comparing.value = true
+  try {
+    remoteVersion.value = await invoke<Doc>('read_document', { ...target, hint: 'auto' })
+  } catch (e) {
+    status.value = message(String(e))
+  } finally {
+    comparing.value = false
+  }
+}
 async function request(kind: string, approved = false) {
   if (busy.value) return
   if (!approved && dirty.value) {
@@ -93,6 +175,7 @@ async function request(kind: string, approved = false) {
     return
   }
   if (kind === 'close') {
+    if (dirty.value && keepDraft.value) forgetDraft()
     if (dirty.value) protect(false)
     await guard
     emit('close')
@@ -275,6 +358,16 @@ function track() {
         <section v-if="error" role="alert" class="warning">
           <strong class="danger">{{ message(error) }} {{ dirty ? tr('草稿已保留') : '' }}</strong>
           <button v-if="!draft" @click="read()">{{ tr('重新读取') }}</button>
+          <button v-else-if="error === '远端文件已更改，未覆盖'" :disabled="comparing" @click="compareRemote">
+            {{ remoteVersion ? tr('收起远端版本') : tr('查看远端版本') }}
+          </button>
+        </section>
+        <details v-if="remoteVersion" open>
+          <summary>{{ tr('远端版本') }} · {{ remoteVersion.encoding }} · {{ remoteVersion.eol }}</summary>
+          <pre class="remote-version">{{ remoteVersion.text }}</pre>
+        </details>
+        <section v-if="recoverable && original" class="warning">
+          <button :disabled="busy !== '' || dirty" @click="restoreDraft">{{ tr('恢复本机草稿') }}</button>
         </section>
         <textarea
           v-if="draft"
@@ -298,7 +391,11 @@ function track() {
           @input="track"
         />
         <footer v-if="draft">
-          <span role="status">{{ busy || (dirty ? tr('有未保存的修改') : status || tr('已保存')) }}</span>
+          <span role="status">{{ busy || status || (dirty ? tr('有未保存的修改') : tr('已保存')) }}</span>
+          <label v-if="draftKey && draft && !recoverable">
+            <input v-model="keepDraft" type="checkbox" @change="keepDraft ? storeDraft() : forgetDraft()" />
+            {{ tr('保留本机草稿') }}
+          </label>
           <span>{{ tr('行 {0}', position[0]) }} · {{ tr('列 {0}', position[1]) }}</span>
           <button v-if="!dirty && draft.encoding === 'UTF-8'" @click="request('GBK')">
             {{ tr('按 GBK 重新读取') }}
@@ -388,6 +485,11 @@ button:disabled {
 svg {
   width: 17px;
   height: 17px;
+}
+.remote-version {
+  max-height: 20vh;
+  white-space: pre-wrap;
+  overflow: auto;
 }
 .editor textarea {
   resize: none;

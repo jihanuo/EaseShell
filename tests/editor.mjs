@@ -58,6 +58,9 @@ try {
   await page.evaluate(() => (window.remote = { ...window.remote, revision: '4', text: 'external' }))
   await click('保存')
   await page.getByText(/远端文件已更改/).waitFor()
+  await click('查看远端版本')
+  await page.locator('.remote-version').filter({ hasText: 'external' }).waitFor()
+  await click('收起远端版本')
   await page.waitForFunction((before) => window.paths.length > before, listings)
   assert.equal(await area.inputValue(), 'local')
   await click('复制全文')
@@ -81,6 +84,26 @@ try {
   await click('放弃修改')
   await area.waitFor({ state: 'hidden' })
   assert.equal(await page.evaluate(() => window.unsaved), false)
+  await row.press('Enter')
+  await area.fill('recover me')
+  await page.getByRole('checkbox', { name: '保留本机草稿' }).check()
+  await page.waitForFunction(() =>
+    Object.keys(localStorage).some((key) => key.startsWith('ease:editor-draft:v1:')),
+  )
+  await page.reload({ timeout: 60000 })
+  await click('继续上次工作')
+  await click('连接')
+  await row.dblclick()
+  await click('恢复本机草稿')
+  assert.equal(await area.inputValue(), 'recover me')
+  await click('关闭编辑器')
+  await click('放弃修改')
+  assert.equal(
+    await page.evaluate(() =>
+      Object.keys(localStorage).some((key) => key.startsWith('ease:editor-draft:v1:')),
+    ),
+    false,
+  )
   assert.deepEqual(errors, [])
   console.log('M4.4 open, find, replace, encoding, save, retry, conflict, reload and close passed')
 } finally {

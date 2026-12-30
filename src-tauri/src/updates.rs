@@ -79,7 +79,17 @@ pub async fn release_info(
         if !idle() {
             return Err("busy".into());
         }
-        update.install(bytes).map_err(|_| "install")?;
+        let guard = state.instance_lock.lock().map_err(|_| "busy")?;
+        let lock = guard.as_ref().ok_or("busy")?;
+        lock.unlock().map_err(|_| "busy")?;
+        if lock.try_lock().is_err() {
+            lock.try_lock_shared().map_err(|_| "busy")?;
+            return Err("busy".into());
+        }
+        let installed = update.install(bytes);
+        let _ = lock.unlock();
+        let _ = lock.try_lock_shared();
+        installed.map_err(|_| "install")?;
         Ok(String::new())
     }
 }

@@ -7,9 +7,9 @@
 <p align="center"><strong>Lightweight SSH. Fast switching. Easy file transfers.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/jihanuo/EaseShell/releases/download/v0.2.2/EaseShell-v0.2.2-windows-x64-Setup.exe">Download for Windows x64</a> ·
+  <a href="https://github.com/jihanuo/EaseShell/releases/download/v0.3.0/EaseShell-v0.3.0-windows-x64-Setup.exe">Download for Windows x64</a> ·
   <a href="https://jihanuo.github.io/EaseShell/?lang=en">Website</a> ·
-  <a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.2.2">Release notes</a> ·
+  <a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.3.0">Release notes</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
 
@@ -17,12 +17,14 @@
 
 EaseShell keeps a terminal and a visual file manager on the same SSH connection. Copy files in Explorer, paste them into the terminal, confirm a folder and keep typing. Take the results back to your desktop by dragging them out. You can double-click a remote text file to edit it in place.
 
-**v0.2.2 · Windows x64 developer preview · 4.11 MB Setup · MIT**
+**v0.3.0 · Windows x64 developer preview · 4.15 MB Setup · MIT**
 This build is unsigned. Try it on a test host first. Client downloads for macOS, Linux and Android are pending device validation.
+
+**New in v0.3.0** ? Live host metrics, transfer recovery, workspace restore, optional local drafts and linked folder navigation. Right-click a host for jump connections and local forwarding. Search Ctrl+Shift+P for ?Transfer host profiles? or tmux.
 
 ## Start in one window
 
-1. [Run Setup](https://github.com/jihanuo/EaseShell/releases/download/v0.2.2/EaseShell-v0.2.2-windows-x64-Setup.exe) for your account or extract the [ZIP](https://github.com/jihanuo/EaseShell/releases/download/v0.2.2/EaseShell-v0.2.2-windows-x64.zip) and run `easeshell.exe`. Close the old app before [upgrading](CHANGELOG.md).
+1. [Run Setup](https://github.com/jihanuo/EaseShell/releases/download/v0.3.0/EaseShell-v0.3.0-windows-x64-Setup.exe) for your account or extract the [ZIP](https://github.com/jihanuo/EaseShell/releases/download/v0.3.0/EaseShell-v0.3.0-windows-x64.zip) and run `easeshell.exe`. Close the old app before [upgrading](CHANGELOG.md).
 2. Use the gear at the lower left to select **English**. Choose **Add host** or import an OpenSSH config. Review the key filename beside each host. Desktop connections use the first local `IdentityFile` (absolute or `~/` path) and prompt for a missing key.
 3. Paste `alex@server.example:22` with your own details. Choose a password, a private key or one identity from SSH Agent. Confirm the intended host on first connection.
 4. Open **Split terminal and files**. Copy a local file, press **Ctrl+Shift+V** in the terminal and check the destination. Your unfinished command stays on the line.
@@ -76,7 +78,7 @@ Android uses a host list, a session switcher, large touch targets, a configurabl
 - **Clipboard** keeps local originals even after Cut. One ordinary file on a non-production host can upload immediately in Files when its name is free. Turn on **Always confirm drop and paste uploads** in Settings to preview it first.
 - **Windows** supports dropping onto an empty local folder area or the desktop. Use the Download button for other destinations. [Two-way drags and cancellation](docs/VALIDATION.md) passed on a single-screen test desktop. Different Explorer layouts and mixed-DPI monitors still need manual checks. Windows file promises expire after 15 minutes and require an active session. Use **Download** for directories or applications that cannot accept virtual files.
 - **Folder downloads** skip links and special files and report incomplete transfers. Already completed files remain in place.
-- **Resume** works during the same connection. A disconnect requires checking the destination and starting a fresh transfer. Each host runs one transfer at a time.
+- **Resume** a regular file by reconnecting and selecting the same source and destination. Verification rereads the existing prefix. One transfer runs per host.
 - **Profiles** live under `%APPDATA%\dev.easeshell.client`. The `--portable` flag keeps the workspace database in `EaseShellData` beside the executable. Saved passwords and passphrases still use Windows Credential Manager. The app backs up the v0.1 database before migration. Copy the old workspace before starting in portable mode. See the [upgrade instructions](CHANGELOG.md).
 - **Trust** is established on first use. A changed host key stops the connection. The first-use dialog displays the destination without exposing the fingerprint. See the [security notes](SECURITY.md) for limitations.
 

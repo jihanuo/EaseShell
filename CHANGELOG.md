@@ -1,5 +1,20 @@
 # Changelog
 
+## EaseShell v0.3.0 · Windows x64 预览版
+
+首次安装选 **Setup.exe**，便携使用选 **ZIP**。升级前请先保存编辑内容并退出旧版。
+
+- 底栏实时显示 CPU、内存、网络及可用的 GPU 使用率。点击查看磁盘和进程。
+- 已配置的主机可直接登录。支持独立窗口、分栏同步浏览和继续上次工作。
+- 断线后重新选择同一普通文件和目标目录，核对已有部分后继续上传或下载。核对会读取已有数据。
+- 远程编辑可选本机草稿，冲突时可查看远端版本。请仅为适合保存在本机的内容开启草稿。
+- 先登录跳板机，再右键目标主机选择连接路径。每条连接支持一项本地回环 TCP 转发。
+- Ctrl+Shift+P 打开命令面板，可迁移主机基本配置或预览 tmux 命令。密钥和 Agent 需在新设备重新关联。
+
+**Windows x64 developer preview** · Setup and portable ZIP. This release adds live host metrics, verified transfer recovery, linked folder navigation, workspace restore, optional local drafts, jump hosts and local forwarding. Reconnect and select the same source and destination to resume a regular file. Verification rereads the saved portion.
+
+应用内更新使用签名校验。Windows 安装包尚无 Authenticode 签名。The installer is signed for the in-app updater and has no Windows Authenticode certificate.
+
 ## [0.2.2](https://github.com/jihanuo/EaseShell/releases/tag/v0.2.2) · 2026-12-30
 
 **Windows x64 预览版 · [下载安装版](https://github.com/jihanuo/EaseShell/releases/download/v0.2.2/EaseShell-v0.2.2-windows-x64-Setup.exe) · [免安装 ZIP](https://github.com/jihanuo/EaseShell/releases/download/v0.2.2/EaseShell-v0.2.2-windows-x64.zip)**

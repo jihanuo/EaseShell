@@ -56,18 +56,48 @@ pub async fn identity(host: &str, port: u16) -> Result<Identity> {
     identity_with_timeout(host, port, Duration::from_secs(12)).await
 }
 pub async fn identity_with_timeout(host: &str, port: u16, limit: Duration) -> Result<Identity> {
+    identity_via(host, port, limit, None).await
+}
+pub async fn identity_via(
+    host: &str,
+    port: u16,
+    limit: Duration,
+    jump: Option<&Session>,
+) -> Result<Identity> {
     let observed = Arc::new(OnceLock::new());
     let verify = Verify {
         pin: None,
         observed: observed.clone(),
     };
-    let _ = timeout(limit, client::connect(Arc::default(), (host, port), verify)).await?;
+    let _ = timeout(limit, handshake(host, port, Arc::default(), verify, jump)).await?;
     observed
         .get()
         .cloned()
         .context("无法连接主机，请检查地址和端口。")
 }
-pub struct Session(client::Handle<Verify>);
+pub struct Session(client::Handle<Verify>, String);
+async fn handshake(
+    host: &str,
+    port: u16,
+    config: Arc<client::Config>,
+    verify: Verify,
+    jump: Option<&Session>,
+) -> Result<client::Handle<Verify>> {
+    if let Some(session) = jump {
+        let channel = session.direct(host, port).await?;
+        Ok(client::connect_stream(config, channel.into_stream(), verify).await?)
+    } else {
+        Ok(client::connect(config, (host, port), verify).await?)
+    }
+}
+impl Session {
+    pub async fn direct(&self, host: &str, port: u16) -> Result<Pty> {
+        Ok(self
+            .0
+            .channel_open_direct_tcpip(host, u32::from(port), "127.0.0.1", 0)
+            .await?)
+    }
+}
 pub type Pty = Channel<client::Msg>;
 pub use russh::ChannelMsg as Frame;
 async fn wait_for_request(ch: &mut Pty, name: &str) -> Result<()> {
@@ -175,6 +205,17 @@ impl Session {
         method: Authentication<'_>,
         options: ConnectionOptions,
     ) -> Result<Self> {
+        Self::configured_via(host, port, user, pin, method, options, None).await
+    }
+    pub async fn configured_via(
+        host: &str,
+        port: u16,
+        user: &str,
+        pin: String,
+        method: Authentication<'_>,
+        options: ConnectionOptions,
+        jump: Option<&Session>,
+    ) -> Result<Self> {
         if let Authentication::Document(key, _) = &method {
             ensure!(
                 !key.is_empty() && key.len() <= 1024 * 1024,
@@ -182,24 +223,24 @@ impl Session {
             );
         }
         let verify = Verify {
-            pin: Some(pin),
+            pin: Some(pin.clone()),
             observed: Arc::default(),
         };
         let mut ssh = timeout(
             options.timeout,
-            client::connect(Arc::new(options.client_config()), (host, port), verify),
+            handshake(host, port, Arc::new(options.client_config()), verify, jump),
         )
         .await?
         .context("无法确认主机身份，已停止连接。")?;
         let key = match method {
             Authentication::Agent(id) => {
                 local_agent::login(&mut ssh, user, id).await?;
-                return Ok(Self(ssh));
+                return Ok(Self(ssh, pin));
             }
             Authentication::Password(password) => {
                 let auth = ssh.authenticate_password(user, password).await?;
                 ensure!(auth.success(), "认证未通过");
-                return Ok(Self(ssh));
+                return Ok(Self(ssh, pin));
             }
             Authentication::File(path, phrase) => {
                 load_secret_key(path, (!phrase.is_empty()).then_some(phrase.as_str()))
@@ -214,7 +255,10 @@ impl Session {
             .authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), alg))
             .await?;
         ensure!(auth.success(), "认证未通过");
-        Ok(Self(ssh))
+        Ok(Self(ssh, pin))
+    }
+    pub fn peer_key(&self) -> &str {
+        &self.1
     }
     pub fn is_closed(&self) -> bool {
         self.0.is_closed()
@@ -227,6 +271,82 @@ impl Session {
         ch.request_shell(true).await?;
         wait_for_request(&mut ch, "Shell").await?;
         Ok(ch)
+    }
+    /// One bounded read-only exec channel, never the user's interactive PTY.
+    pub async fn monitor(&self, group: &str) -> Result<String> {
+        let cmd = match group {
+            "sample" => {
+                r#"LC_ALL=C; export LC_ALL
+test -r /proc/stat && test -r /proc/meminfo || exit 32
+printf '\n@cpu\n'; grep '^cpu' /proc/stat
+printf '\n@mem\n'; cat /proc/meminfo
+printf '\n@load\n'; cat /proc/loadavg
+printf '\n@up\n'; cat /proc/uptime
+printf '\n@net\n'; cat /proc/net/dev
+printf '\n@gpu\n'
+for f in /sys/class/drm/card[0-9]*/device/gpu_busy_percent; do
+  if test -r "$f"; then cat "$f" 2>/dev/null; fi
+done
+if command -v nvidia-smi >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
+  timeout -k 0.2 1 nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null
+fi
+printf '\n@end\n'"#
+            }
+            "disks" => "LC_ALL=C df -Pk",
+            "processes" => "LC_ALL=C ps -eo pid=,pcpu=,rss=,comm= --sort=-pcpu | head -n 10",
+            _ => bail!("unsupported"),
+        };
+        let mut ch = timeout(Duration::from_secs(2), self.0.channel_open_session())
+            .await
+            .context("timeout")??;
+        let result = timeout(Duration::from_secs(3), async {
+            ch.exec(true, cmd).await?;
+            let mut out = Vec::new();
+            let mut errors = 0;
+            while let Some(msg) = ch.wait().await {
+                match msg {
+                    ChannelMsg::Data { data } => {
+                        ensure!(out.len() + data.len() <= 65536, "limit");
+                        out.extend_from_slice(&data);
+                    }
+                    ChannelMsg::ExtendedData { data, .. } => {
+                        errors += data.len();
+                        ensure!(errors <= 4096, "limit");
+                    }
+                    ChannelMsg::Failure | ChannelMsg::ExitStatus { exit_status: 32 } => {
+                        bail!("unsupported")
+                    }
+                    ChannelMsg::Close => break,
+                    _ => (),
+                }
+            }
+            let text = String::from_utf8_lossy(&out);
+            if group == "sample" {
+                let Some((_, body)) = text.split_once("@cpu\n") else {
+                    bail!("unsupported")
+                };
+                return Ok(format!(
+                    "@cpu\n{}",
+                    body.split("@end").next().unwrap_or_default()
+                ));
+            }
+            Ok(text
+                .lines()
+                .filter(|l| {
+                    let mut words = l.split_whitespace();
+                    if group == "disks" {
+                        words.nth(3).is_some_and(|n| n.parse::<u64>().is_ok())
+                    } else {
+                        words.next().is_some_and(|n| n.parse::<u32>().is_ok())
+                    }
+                })
+                .take(128)
+                .collect::<Vec<_>>()
+                .join("\n"))
+        })
+        .await;
+        let _ = timeout(Duration::from_millis(200), ch.close()).await;
+        result.context("timeout")?
     }
     pub async fn sftp(&self) -> Result<SftpSession> {
         timeout(IO_LIMIT, self.open_sftp())
@@ -306,12 +426,18 @@ pub fn child(dir: &str, name: &str) -> Result<String> {
     Ok(format!("{}/{}", dir.trim_end_matches('/'), name))
 }
 pub struct Pause {
+    scope: Option<String>,
     requested: AtomicBool,
     event: Box<dyn Fn(&'static str) + Send + Sync>,
 }
 impl Pause {
+    pub fn resumable(mut self, scope: String) -> Self {
+        self.scope = Some(scope);
+        self
+    }
     pub fn new(event: impl Fn(&'static str) + Send + Sync + 'static) -> Self {
         Self {
+            scope: None,
             requested: AtomicBool::new(false),
             event: Box::new(event),
         }
@@ -328,7 +454,87 @@ pub struct Transfer<'a> {
     pub cancel: &'a AtomicBool,
     pub progress: &'a (dyn Fn(u64, u64) + Sync),
 }
+type Parts = std::collections::HashMap<String, uuid::Uuid>;
+static PART_DIR: OnceLock<std::path::PathBuf> = OnceLock::new();
+pub fn set_resume_directory(dir: std::path::PathBuf) {
+    let _ = PART_DIR.set(dir);
+}
+fn record_path(key: &str) -> Option<std::path::PathBuf> {
+    Some(
+        PART_DIR
+            .get()?
+            .join(format!("{:x}", Sha256::digest(key.as_bytes()))),
+    )
+}
+static PARTS: std::sync::LazyLock<std::sync::Mutex<Parts>> =
+    std::sync::LazyLock::new(Default::default);
+fn take_part(key: &Option<String>) -> Option<uuid::Uuid> {
+    if let Some(path) = record_path(key.as_ref()?) {
+        let claimed = path.with_extension(uuid::Uuid::new_v4().to_string());
+        if std::fs::rename(&path, &claimed).is_ok() {
+            let id = std::fs::read_to_string(&claimed)
+                .ok()
+                .and_then(|text| text.parse().ok());
+            let _ = std::fs::remove_file(claimed);
+            return id;
+        }
+    }
+    PARTS.lock().ok()?.remove(key.as_ref()?)
+}
+fn keep_part(key: Option<String>, id: uuid::Uuid) {
+    if let Some(key) = key {
+        if let Some(path) = record_path(&key) {
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+                let staging = path.with_extension(id.to_string());
+                if std::fs::write(&staging, id.to_string()).is_ok() {
+                    if std::fs::rename(&staging, &path).is_ok() {
+                        return;
+                    }
+                    let _ = std::fs::remove_file(staging);
+                }
+            }
+        }
+        if let Ok(mut parts) = PARTS.lock() {
+            parts.insert(key, id);
+        }
+    }
+}
 impl Transfer<'_> {
+    pub async fn matches_upload(
+        &self,
+        session: &Session,
+        path: &Path,
+        target: &str,
+    ) -> Result<bool> {
+        let s = session.sftp().await?;
+        let attrs = operations::checked(&s, target, false).await?;
+        let meta = fs::symlink_metadata(path).await?;
+        if !meta.is_file() || attrs.size != Some(meta.len()) {
+            return Ok(false);
+        }
+        let mut local = fs::File::open(path).await?;
+        let mut remote = s.open(target).await?;
+        let mut a = vec![0; 65536];
+        let mut b = vec![0; 65536];
+        let mut left = meta.len();
+        while left > 0 {
+            self.check()?;
+            let size = left.min(a.len() as u64) as usize;
+            local.read_exact(&mut a[..size]).await?;
+            timeout(IO_LIMIT, remote.read_exact(&mut b[..size])).await??;
+            if a[..size] != b[..size] {
+                return Ok(false);
+            }
+            left -= size as u64;
+        }
+        let after = operations::checked(&s, target, false).await?;
+        let now = fs::symlink_metadata(path).await?;
+        Ok(after.size == attrs.size
+            && after.mtime == attrs.mtime
+            && now.len() == meta.len()
+            && now.modified()? == meta.modified()?)
+    }
     fn check(&self) -> Result<()> {
         ensure!(!self.cancel.load(Ordering::Relaxed), "传输已取消");
         Ok(())
@@ -363,10 +569,36 @@ impl Transfer<'_> {
         mut r: impl AsyncRead + AsyncSeek + Unpin,
         mut w: impl AsyncWrite + AsyncRead + AsyncSeek + Unpin,
         total: u64,
+        offset: u64,
     ) -> Result<()> {
         let mut buf = vec![0; 65536];
         let mut n = 0;
         let mut prefix = self.pause.map(|_| Sha256::new());
+        ensure!(offset <= total, "临时文件过长");
+        if offset > 0 {
+            if let Some(gate) = self.pause {
+                (gate.event)("checking");
+            }
+            let mut other = vec![0; buf.len()];
+            while n < offset {
+                self.check()?;
+                let size = (offset - n).min(buf.len() as u64) as usize;
+                timeout(IO_LIMIT, r.read_exact(&mut buf[..size])).await??;
+                timeout(IO_LIMIT, w.read_exact(&mut other[..size])).await??;
+                ensure!(
+                    buf[..size] == other[..size],
+                    "已传输内容发生变化，请从头重试"
+                );
+                if let Some(hash) = &mut prefix {
+                    hash.update(&buf[..size]);
+                }
+                n += size as u64;
+            }
+            if let Some(gate) = self.pause {
+                (gate.event)("running");
+            }
+            (self.progress)(n, total);
+        }
         loop {
             self.check()?;
             if let Some(gate) = self.pause.filter(|p| p.requested()) {
@@ -446,18 +678,36 @@ impl Transfer<'_> {
         self.check()?;
         let dst = child(dir, name)?;
         ensure!(!s.try_exists(&dst).await?, "目标已存在，请另存");
-        let tmp = child(dir, &format!(".ease-{}.part", uuid::Uuid::new_v4()))?;
+        let scope = self.pause.and_then(|p| p.scope.as_ref());
+        let key = scope.zip(verify.as_ref()).map(|(scope, (path, meta))| {
+            format!(
+                "up:{scope:?}:{path:?}:{dst:?}:{total}:{:?}",
+                meta.modified().ok()
+            )
+        });
+        let prior = take_part(&key);
+        let id = prior.unwrap_or_else(uuid::Uuid::new_v4);
+        let tmp = child(dir, &format!(".ease-{id}.part"))?;
         let mut flags = OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE;
         if self.pause.is_some() {
             flags |= OpenFlags::READ;
         }
+        let offset = if prior.is_some() {
+            let meta = operations::checked(s, &tmp, false).await?;
+            flags = OpenFlags::READ | OpenFlags::WRITE;
+            meta.size.context("缺少文件大小")?
+        } else {
+            0
+        };
         let mut out = s.open_with_flags(&tmp, flags).await?;
+        let mut copying = true;
         let result = async {
-            let data = self.copy(input, &mut out, total).await;
+            let data = self.copy(input, &mut out, total, offset).await;
             timeout(IO_LIMIT, out.shutdown())
                 .await
                 .context("文件读写超时")??;
             data?;
+            copying = false;
             if let Some((src, meta)) = verify {
                 let after = fs::symlink_metadata(src).await?;
                 ensure!(
@@ -485,6 +735,10 @@ impl Transfer<'_> {
             Ok(())
         }
         .await;
+        if copying && key.is_some() && self.check().is_ok() && s.metadata(&tmp).await.is_err() {
+            keep_part(key, id);
+            bail!("传输中断，重新选择相同文件和目录可核对续传")
+        }
         if !matches!(
             timeout(Duration::from_secs(5), s.remove_file(&tmp)).await,
             Ok(Ok(()))
@@ -496,14 +750,41 @@ impl Transfer<'_> {
     pub async fn download(&self, s: &SftpSession, src: &str, dst: &Path) -> Result<()> {
         self.check()?;
         ensure!(!dst.try_exists()?, "本地目标已存在，请另存");
-        let tmp = dst.with_file_name(format!(".ease-{}.part", uuid::Uuid::new_v4()));
-        self.receive(s, src, &tmp, Some(dst)).await
+        let key = if let Some(scope) = self.pause.and_then(|p| p.scope.as_ref()) {
+            let meta = operations::checked(s, src, false).await?;
+            Some(format!(
+                "down:{scope:?}:{src:?}:{dst:?}:{:?}:{:?}",
+                meta.size, meta.mtime
+            ))
+        } else {
+            None
+        };
+        let prior = take_part(&key);
+        let id = uuid::Uuid::new_v4();
+        let tmp = dst.with_file_name(format!(".ease-{id}.part"));
+        let previous = prior.map(|old| dst.with_file_name(format!(".ease-{old}.part")));
+        let result = self
+            .receive(s, src, &tmp, Some(dst), previous.as_deref())
+            .await;
+        if result.is_err()
+            && self.check().is_ok()
+            && key.is_some()
+            && tmp.try_exists()?
+            && s.metadata(src).await.is_err()
+        {
+            keep_part(key, id);
+            bail!("传输中断，重新选择相同文件和目录可核对续传")
+        }
+        if result.is_err() && self.pause.is_some_and(|p| p.scope.is_some()) && tmp.try_exists()? {
+            fs::remove_file(tmp).await?;
+        }
+        result
     }
     /// Receive a fresh, private staging file owned by the caller. Only publish
     /// it to a document provider after this method returns success. The caller
     /// owns the enclosing temporary directory and removes it after the handoff.
     pub async fn stage_download(&self, s: &SftpSession, src: &str, cache: &Path) -> Result<()> {
-        self.receive(s, src, cache, None).await
+        self.receive(s, src, cache, None, None).await
     }
     async fn receive(
         &self,
@@ -511,6 +792,7 @@ impl Transfer<'_> {
         src: &str,
         tmp: &Path,
         publish: Option<&Path>,
+        previous: Option<&Path>,
     ) -> Result<()> {
         self.check()?;
         let meta = operations::checked(s, src, false).await?;
@@ -523,7 +805,17 @@ impl Transfer<'_> {
             .open(tmp)
             .await?;
         let result = async {
-            self.copy(&mut input, &mut output, total).await?;
+            let mut offset = 0;
+            if let Some(path) = previous {
+                let meta = fs::symlink_metadata(path).await?;
+                ensure!(meta.is_file() && meta.len() <= total, "临时文件已更改");
+                let mut old = fs::File::open(path).await?;
+                offset = tokio::io::copy(&mut old, &mut output).await?;
+                drop(old);
+                output.rewind().await?;
+                fs::remove_file(path).await?;
+            }
+            self.copy(&mut input, &mut output, total, offset).await?;
             timeout(IO_LIMIT, input.shutdown())
                 .await
                 .context("文件读写超时")??;
@@ -549,6 +841,9 @@ impl Transfer<'_> {
         }
         .await;
         drop(output);
+        if result.is_err() && publish.is_some() && self.pause.is_some_and(|p| p.scope.is_some()) {
+            return result;
+        }
         if publish.is_some() || result.is_err() {
             fs::remove_file(tmp)
                 .await

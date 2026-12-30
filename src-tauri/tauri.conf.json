@@ -1,6 +1,6 @@
 {
   "productName": "EaseShell",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "identifier": "dev.easeshell.client",
   "build": {
     "frontendDist": "../dist",
@@ -12,6 +12,7 @@
     "windows": [
       {
         "title": "EaseShell",
+        "browserAcceleratorKeys": false,
         "theme": "Dark",
         "backgroundColor": "#17191d",
         "width": 1180,

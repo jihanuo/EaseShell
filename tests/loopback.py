@@ -10,6 +10,8 @@ async def main():
     host_key = asyncssh.generate_private_key("ssh-ed25519")
     test_key = asyncssh.generate_private_key("ssh-ed25519")
     class Server(asyncssh.SSHServer):
+        def connection_requested(self, dest_host, dest_port, orig_host, orig_port):
+            return dest_host == '127.0.0.1' and dest_port == listener.get_port()
         def password_auth_supported(self): return True
         def public_key_auth_supported(self): return True
         def validate_password(self, user, candidate):
@@ -39,6 +41,12 @@ async def main():
             if oldpath.endswith(b'.part') and (root / 'reject-publish').exists():
                 raise asyncssh.SFTPFailure('Simulated publish failure')
             return super().rename(oldpath, newpath)
+
+        def read(self, file_obj, offset, size):
+            if offset >= 65536 and (root / 'interrupt-download').exists():
+                self.channel.get_connection().abort()
+                raise asyncssh.SFTPFailure('Interrupted download')
+            return super().read(file_obj, offset, size)
 
         def write(self, file_obj, offset, data):
             if len(sys.argv) > 1 and offset >= 65536:
@@ -139,6 +147,14 @@ async def main():
 
     generation = 0
     async def shell(p):
+        if p.command and 'test -r /proc/stat' in p.command:
+            p.stdout.write('banner\n@cpu\ncpu 1 2 3 4 5 6 7 8\n@mem\nMemTotal: 100 kB\n@end\n')
+            p.exit(0)
+            return
+        if p.command == 'LC_ALL=C df -Pk':
+            p.stdout.write('/dev/test 100 36 59 38% /\n')
+            p.exit(0)
+            return
         if (Path(tmp) / 'desktop-terminal').exists() and p.get_extra_info('sockname')[1] == second.get_port():
             await desktop_terminal(p)
             return

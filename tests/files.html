@@ -179,6 +179,17 @@
           if (a.action.text) window.terminalInput.push(a.action.text)
           if (a.action.text) window.terminalChannels.find((x) => x.tab === a.tab).input.push(a.action.text)
           break
+        case 'live_sessions':
+          return window.liveSessions || []
+        case 'new_workspace':
+          window.requestedWindow = a.id
+          return
+        case 'local_forward':
+          if (a.stop) window.forwardPort = null
+          if (a.destination) window.forwardPort = a.destination[2] || 30001
+          return window.forwardPort || null
+        case 'monitor_sample':
+          return window.readSample(a)
         case 'session_alive':
           window.sessionChecks++
           return true
@@ -261,6 +272,8 @@
           return ['SHA256:do-not-display', !window.firstVisit, !!window.stored]
         case 'connect':
           window.lastLogin = a.login
+          if (window.keyLocked && !a.login.secret) throw '无法读取私钥，请检查文件和口令'
+          if (window.holdLogin) await new Promise((resolve) => (window.finishLogin = resolve))
           if (window.vaultDenied && a.login.saved) throw '没有可用凭据，请手动输入'
           return ''
         case 'change_files':

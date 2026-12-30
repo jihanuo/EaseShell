@@ -41,8 +41,11 @@ import type { PhonePage, PhoneSession, PhoneTarget, PhoneCommand } from './phone
 import type { TermAction } from './terminalTools'
 import logo from '../src-tauri/logo.svg?url'
 import './phone.css'
+import HostStatus from './HostStatus.vue'
+import { Activity } from '@lucide/vue'
 
 const props = defineProps<{
+  generation?: string
   hosts: Host[]
   tabs: PhoneSession[]
   current?: PhoneSession
@@ -66,7 +69,7 @@ const emit = defineEmits<{
 }>()
 const working = computed(() => page.value === 'work' && !!props.current)
 const target = ref<Host>()
-const sheet = ref<'' | 'host' | 'work' | 'close' | 'sessions' | 'add' | 'disconnect'>('')
+const sheet = ref<'' | 'host' | 'work' | 'close' | 'sessions' | 'add' | 'disconnect' | 'monitor'>('')
 const closeTab = ref<PhoneSession>()
 const search = ref<HTMLInputElement>()
 const base = ref<'hosts' | 'sessions'>('hosts')
@@ -348,6 +351,23 @@ defineExpose({ back, focusSearch })
     <button @click="visit('hosts')"><Plus />{{ tr('新连接') }}</button>
   </PhoneSheet>
   <PhoneSheet
+    v-else-if="sheet === 'monitor' && current"
+    :title="tr('主机状态')"
+    :detail="current.h.name"
+    @close="sheet = ''"
+  >
+    <HostStatus
+      v-if="generation"
+      :key="generation"
+      :id="current.h.id"
+      :generation="generation"
+      :name="current.h.name"
+      :interval="10"
+      phone
+    />
+    <p v-else>{{ tr('SSH 连接已断开') }}</p>
+  </PhoneSheet>
+  <PhoneSheet
     v-else-if="sheet === 'work' && current"
     :title="currentTitle"
     :detail="info"
@@ -367,6 +387,9 @@ defineExpose({ back, focusSearch })
       <ArrowUpDown />{{ tr('传输任务') }} <span v-if="jobs">{{ jobs }}</span>
     </button>
     <button @click="run('library')"><Library />{{ tr('收藏和片段') }}</button>
+    <button v-if="generation && !current.ended" @click="sheet = 'monitor'">
+      <Activity />{{ tr('主机状态') }}
+    </button>
     <button @click="run('extra', current.h)"><SquareTerminal />{{ tr('新建终端') }}</button>
     <button @click="run('rename', current.h)"><Pencil />{{ tr('重命名标签') }}</button>
     <button v-if="temporary(current.h)" @click="run('save', current.h)">

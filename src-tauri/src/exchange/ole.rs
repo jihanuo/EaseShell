@@ -677,6 +677,9 @@ mod tests {
         entries.sort_by_key(|e| e.size == Some(0));
         assert_eq!(entries.len(), 2);
         let active = Arc::new(Active {
+            monitor: Default::default(),
+            generation: uuid::Uuid::new_v4(),
+            profile: None,
             ssh,
             terms: Default::default(),
             cancel: Default::default(),

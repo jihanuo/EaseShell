@@ -88,7 +88,7 @@ async fn duplicate(
             let result = async {
                 // Close the server handle even when streaming is cancelled. Some
                 // servers reject unlinking an open file.
-                let copied = transfer.copy(&mut input, &mut out, total).await;
+                let copied = transfer.copy(&mut input, &mut out, total, 0).await;
                 timeout(IO_LIMIT, out.shutdown()).await??;
                 copied?;
                 transfer.check()?;

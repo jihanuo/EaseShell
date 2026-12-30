@@ -19,6 +19,7 @@ def digest(data):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-build", action="store_true", help="Use an already-built release")
+    parser.add_argument("--preview", action="store_true", help="Keep the local preview separate from signed artifacts")
     opts = parser.parse_args()
     os.chdir(Path(__file__).resolve().parent.parent)
     version = json.loads(Path("package.json").read_bytes())["version"]
@@ -64,6 +65,10 @@ def main():
             if any(home.encode(encoding) in data for encoding in ("utf-8", "utf-16-le")):
                 raise RuntimeError(f"Local home directory found in {name}")
     out = Path("artifacts")
+    if opts.preview:
+        out = out / "preview"
+        version += "-monitor-dev"
+        out.mkdir(parents=True, exist_ok=True)
     out.mkdir(exist_ok=True)
     zip_path = out / f"EaseShell-v{version}-windows-x64.zip"
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
