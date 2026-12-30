@@ -62,12 +62,17 @@ async fn resume_roundtrip() -> Result<()> {
     ensure!(checks.load(Ordering::Relaxed) == 2);
     ensure!(transfer.matches_upload(&third, &src, "/source.bin").await?);
     let lost = transfer
-        .upload(&third.sftp().await?, &src, "/", "lost-confirmation.bin")
+        .upload(
+            &third.sftp().await?,
+            &src,
+            "/",
+            "resume-lost-confirmation.bin",
+        )
         .await;
     ensure!(lost.is_err());
     ensure!(
         transfer
-            .matches_upload(&third, &src, "/lost-confirmation.bin")
+            .matches_upload(&third, &src, "/resume-lost-confirmation.bin")
             .await?
     );
     std::fs::write(&src, vec![0; bytes.len()])?;

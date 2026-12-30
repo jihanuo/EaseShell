@@ -59,7 +59,7 @@ async def main():
 
         def link(self, oldpath, newpath):
             result = super().link(oldpath, newpath)
-            if len(sys.argv) > 1 and newpath == b'/lost-confirmation.bin':
+            if len(sys.argv) > 1 and newpath in (b'/lost-confirmation.bin', b'/resume-lost-confirmation.bin'):
                 self.channel.abort()
             return result
 

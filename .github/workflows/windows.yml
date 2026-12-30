@@ -10,7 +10,7 @@ on:
         description: Validation target
         default: all
         type: choice
-        options: [all, desktop, android, emulator, managers, mac-intel, linux-files, win-files]
+        options: [all, desktop, android, emulator, managers, mac-intel, macos, linux, windows, linux-files, win-files]
 permissions:
   contents: read
 concurrency:
@@ -43,12 +43,18 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           rustup toolchain install 1.98.1 --profile minimal --target "$ABI-linux-android"
           npm ci --ignore-scripts
-      - name: Build a debug APK without uploading it
+      - name: Build the preview APK
         run: |
           npm run tauri -- android init --ci --skip-targets-install
           python3 scripts/android.py
           npm run tauri -- android build --debug --apk --ci --target "$ABI"
           git diff --exit-code Cargo.lock
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: inputs.suite != 'emulator' && github.event_name != 'pull_request'
+        with:
+          name: android-arm64-preview
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*-debug.apk
+          if-no-files-found: error
       - name: Verify the WebView, native document picker and cancellation in a disposable emulator
         if: inputs.suite == 'emulator'
         timeout-minutes: 22
@@ -72,7 +78,7 @@ jobs:
           trap 'timeout 12 adb -s emulator-5556 emu kill || true' EXIT
           python3 tests/loopback.py python3 -u tests/android-emulator.py || { tail -n 18 "$RUNNER_TEMP/emulator.log"; exit 1; }
   windows:
-    if: ${{ !contains(fromJSON('["android","emulator","mac-intel","linux-files"]'), inputs.suite) }}
+    if: ${{ !contains(fromJSON('["android","emulator","mac-intel","macos","linux","linux-files"]'), inputs.suite) }}
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
@@ -148,11 +154,11 @@ jobs:
           TMP: ${{ runner.temp }}
         run: python tests/loopback.py powershell.exe -STA -NoProfile -ExecutionPolicy RemoteSigned -File tests/window.ps1
   desktop:
-    if: inputs.suite != 'android' && inputs.suite != 'emulator' && inputs.suite != 'win-files'
+    if: inputs.suite != 'android' && inputs.suite != 'emulator' && inputs.suite != 'win-files' && inputs.suite != 'windows'
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.suite == 'mac-intel' && '["macos-26-intel"]' || (inputs.suite == 'managers' || inputs.suite == 'linux-files') && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-26-intel"]') }}
+        os: ${{ fromJSON(inputs.suite == 'mac-intel' && '["macos-26-intel"]' || inputs.suite == 'macos' && '["macos-26-intel","macos-15"]' || (inputs.suite == 'linux' || inputs.suite == 'managers' || inputs.suite == 'linux-files') && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-26-intel","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -201,13 +207,28 @@ jobs:
       - run: python tests/loopback.py cargo test --locked -p ease-core --test loopback -- --include-ignored --test-threads=1
       - run: python tests/loopback.py cargo test --locked -p ease-core --test edit -- --ignored
       - run: python tests/loopback.py cargo test --locked -p ease-core --test resume --lib -- --ignored
-      - name: Cross-build the macOS application for the other architecture
-        if: runner.os == 'macOS'
+      - name: Package native desktop preview
+        if: github.event_name != 'pull_request' && inputs.suite != 'linux-files' && inputs.suite != 'managers'
         run: |
-          target=x86_64-apple-darwin
-          if [[ $(uname -m) == x86_64 ]]; then target=aarch64-apple-darwin; fi
-          rustup target add "$target"
-          cargo build --locked -p easeshell --features custom-protocol --target "$target"
+          mkdir -p packages
+          echo '{"bundle":{"active":true,"icon":["icons/icon.png"]}}' > src-tauri/preview.json
+          if [[ "$RUNNER_OS" = Linux ]]; then
+            npm run tauri -- build --ci --bundles deb --config src-tauri/preview.json
+            dpkg-deb --info target/release/bundle/deb/*.deb
+            cp target/release/bundle/deb/*.deb packages/EaseShell-linux-amd64.deb
+          else
+            npm run tauri -- build --ci --bundles app --config src-tauri/preview.json
+            app=target/release/bundle/macos/EaseShell.app
+            codesign --force --deep --sign - "$app"
+            codesign --verify --deep --strict "$app"
+            hdiutil create -volname EaseShell -srcfolder "$app" -format UDZO "packages/EaseShell-macos-$(uname -m).dmg"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name != 'pull_request' && inputs.suite != 'linux-files' && inputs.suite != 'managers'
+        with:
+          name: desktop-${{ matrix.os }}
+          path: packages/*
+          if-no-files-found: error
       - name: Test GNOME Files and KDE Dolphin clipboard operations
         if: inputs.suite == 'managers' || inputs.suite == 'linux-files'
         env:
