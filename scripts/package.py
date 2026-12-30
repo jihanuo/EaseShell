@@ -36,9 +36,19 @@ def main():
         subprocess.run(["cargo", "build", "--locked", "--release", "-p", "easeshell",
                         "--features", "custom-protocol"], env=env, check=True)
     src = Path("target/release")
+    loader = src / "WebView2Loader.dll"
+    if host.endswith("msvc"):
+        # MSVC statically links the loader. Keep the archive layout identical
+        # using the x64 DLL from the exact crate selected by Cargo.lock.
+        metadata = json.loads(subprocess.check_output([
+            "cargo", "metadata", "--locked", "--format-version=1", "--filter-platform", host,
+        ]))
+        crate, = [Path(p["manifest_path"]).parent for p in metadata["packages"]
+                  if p["name"] == "webview2-com-sys"]
+        loader = crate / "x64/WebView2Loader.dll"
     files = {
         "easeshell.exe": (src / "easeshell.exe").read_bytes(),
-        "WebView2Loader.dll": (src / "WebView2Loader.dll").read_bytes(),
+        "WebView2Loader.dll": loader.read_bytes(),
         "LICENSE.txt": Path("LICENSE").read_bytes(),
         "README.txt": b"\xef\xbb\xbf" + Path("scripts/windows-readme.txt").read_bytes(),
     }
