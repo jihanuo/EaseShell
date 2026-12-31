@@ -53,6 +53,7 @@ impl ManagerState {
         let c = Connection::open(self.dir.join("sync.sqlite3")).map_err(err)?;
         c.busy_timeout(Duration::from_secs(3)).map_err(err)?;
         c.execute_batch("CREATE TABLE IF NOT EXISTS baseline(scope TEXT,path TEXT,stamp TEXT,PRIMARY KEY(scope,path));
+ CREATE TABLE IF NOT EXISTS hashes(scope TEXT PRIMARY KEY,data BLOB);
  CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY,scope TEXT,path TEXT,phase TEXT);").map_err(err)?;
         Ok(c)
     }
@@ -105,7 +106,16 @@ fn identity(state: &App, s: &Spec) -> R<String> {
     let a = state.get(&s.id)?;
     Ok(a.profile
         .as_ref()
-        .map(|h| format!("{}:{}:{}:{}", h.id, h.user, h.address, h.port))
+        .map(|h| {
+            format!(
+                "{}:{}:{}:{}:{}",
+                h.id,
+                h.user,
+                h.address,
+                h.port,
+                a.ssh.peer_key()
+            )
+        })
         .unwrap_or_else(|| a.generation.to_string()))
 }
 #[derive(Serialize)]
@@ -121,6 +131,7 @@ pub async fn sync_scan(
     m: State<'_, ManagerState>,
     ends: [Spec; 2],
     exclude: Vec<String>,
+    strict: bool,
 ) -> R<(String, Vec<Row>)> {
     let _guard = m.start()?;
     m.plan.lock().map_err(err)?.take();
@@ -133,7 +144,7 @@ pub async fn sync_scan(
     if ga == gb
         || (ga.is_some()
             && gb.is_some()
-            && names[0].split_once(':').map(|x| x.1) == names[1].split_once(':').map(|x| x.1))
+            && state.get(&ends[0].id)?.ssh.peer_key() == state.get(&ends[1].id)?.ssh.peer_key())
     {
         let x = format!("{}/", a.path().trim_end_matches('/'));
         let y = format!("{}/", b.path().trim_end_matches('/'));
@@ -143,17 +154,42 @@ pub async fn sync_scan(
     }
     let scope =
         serde_json::to_string(&(names, a.path(), b.path(), exclude.clone())).map_err(err)?;
+    let mut cache: [ease_core::sync::Cache; 2] = if strict {
+        Default::default()
+    } else {
+        m.db()?
+            .query_row("SELECT data FROM hashes WHERE scope=?", [&scope], |r| {
+                r.get::<_, Vec<u8>>(0)
+            })
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    };
     let scan = |side, n| {
         if n % 10 == 0 {
             *m.status.lock().unwrap() = format!("{side} · {n}")
         }
     };
+    let sa = ga.map(|_| state.get(&ends[0].id)).transpose()?;
+    let sb = gb.map(|_| state.get(&ends[1].id)).transpose()?;
     let left = a
-        .scan(&exclude, &m.stop, |n| scan("A", n))
+        .scan_cached(
+            sa.as_ref().map(|s| &s.ssh),
+            &exclude,
+            &m.stop,
+            |n| scan("A", n),
+            &mut cache[0],
+        )
         .await
         .map_err(err)?;
     let right = b
-        .scan(&exclude, &m.stop, |n| scan("B", n))
+        .scan_cached(
+            sb.as_ref().map(|s| &s.ssh),
+            &exclude,
+            &m.stop,
+            |n| scan("B", n),
+            &mut cache[1],
+        )
         .await
         .map_err(err)?;
     let mut seen = HashMap::new();
@@ -168,8 +204,47 @@ pub async fn sync_scan(
             return Err(format!("Name collision: {path}"));
         }
     }
+    cache[0].retain(|path, _| left.contains_key(path));
+    cache[1].retain(|path, _| right.contains_key(path));
+    let mut db = m.db()?;
+    let mut pending = std::collections::HashSet::<String>::new();
+    {
+        let mut q = db
+            .prepare("SELECT path FROM attempts WHERE scope=?")
+            .map_err(err)?;
+        for item in q.query_map([&scope], |r| r.get(0)).map_err(err)? {
+            pending.insert(item.map_err(err)?);
+        }
+    }
+    if !strict && !pending.is_empty() {
+        return Err("Incomplete sync. Run a full comparison.".into());
+    }
+    let tx = db.transaction().map_err(err)?;
+    tx.execute(
+        "INSERT OR REPLACE INTO hashes VALUES(?,?)",
+        params![scope, serde_json::to_vec(&cache).map_err(err)?],
+    )
+    .map_err(err)?;
+    if strict {
+        let mut save = tx
+            .prepare("INSERT OR REPLACE INTO baseline VALUES(?,?,?)")
+            .map_err(err)?;
+        for (path, stamp) in &left {
+            if right.get(path) == Some(stamp) {
+                if pending.contains(path) {
+                    tx.execute(
+                        "DELETE FROM attempts WHERE scope=? AND path=?",
+                        params![scope, path],
+                    )
+                    .map_err(err)?;
+                }
+                save.execute(params![scope, path, format!("{:?}", Some(stamp))])
+                    .map_err(err)?;
+            }
+        }
+    }
+    tx.commit().map_err(err)?;
     let mut items = plan(left, right);
-    let db = m.db()?;
     let mut query = db
         .prepare("SELECT stamp FROM baseline WHERE scope=?1 AND path=?2")
         .map_err(err)?;
@@ -188,6 +263,9 @@ pub async fn sync_scan(
                 } else {
                     action = "conflict".into()
                 }
+            }
+            if pending.contains(&c.path) {
+                action = "conflict".into();
             }
         }
         rows.push(Row {
@@ -321,8 +399,11 @@ pub async fn sync_apply(
                 params![p.scope, c.path, format!("{:?}", c.source)],
             )
             .map_err(err)?;
-            tx.execute("DELETE FROM attempts WHERE id=?", params![key])
-                .map_err(err)?;
+            tx.execute(
+                "DELETE FROM attempts WHERE scope=? AND path=?",
+                params![p.scope, c.path],
+            )
+            .map_err(err)?;
         }
         tx.commit().map_err(err)?;
         if !errors.is_empty() {

@@ -127,7 +127,8 @@ const rows = computed(() => {
   const fileCopy = props.caps.copyRemoteWithinSession
   const secondary: Action[] = []
   const first: Row[] = []
-  if (props.caps.platform !== 'android' && (!props.items.length || (one && one.dir))) first.push(item('syncFolder'))
+  if (props.caps.platform !== 'android' && (!props.items.length || (one && one.dir)))
+    first.push(item('syncFolder'))
   if (!props.items.length) {
     if (props.caps.pasteLocalFiles) first.push(item('paste'))
     first.push(

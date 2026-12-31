@@ -5,7 +5,8 @@ import { ArrowDownUp, FolderSync, X } from '@lucide/vue'
 import { language } from '../i18n'
 type End = { id: string; path: string; label?: string }
 type Row = { index: number; path: string; size: string; action: string }
-type Task = { ends: End[]; exclude: string }
+type Task = { ends: End[]; exclude: string; strict: boolean }
+const strict = ref(true)
 const props = defineProps<{ hosts: { name: string; id: string }[] }>()
 const emit = defineEmits<{ refresh: [] }>()
 const t = (zh: string, en: string) => (language.value === 'en' ? en : zh)
@@ -37,7 +38,7 @@ function reset() {
   note.value = ''
   backup.value = false
 }
-watch([ends, exclude], reset, { deep: true, flush: 'sync' })
+watch([ends, exclude, strict], reset, { deep: true, flush: 'sync' })
 function show() {
   hidden.value = false
   dialog.value?.showModal()
@@ -51,13 +52,21 @@ function open(a: End, b?: End) {
   }
   show()
 }
-defineExpose({ open })
+function openTasks() {
+  if (!ends.value.length) ends.value = [local(), local()]
+  show()
+}
+defineExpose({ open, openTasks })
 function close() {
   hidden.value = !!busy.value
   dialog.value?.close()
 }
 function save() {
-  const task = { ends: ends.value.map((e) => (e.id ? { ...e } : { ...e, path: '' })), exclude: exclude.value }
+  const task = {
+    ends: ends.value.map((e) => (e.id ? { ...e } : { ...e, path: '' })),
+    exclude: exclude.value,
+    strict: strict.value,
+  }
   tasks.value = [task, ...tasks.value.filter((x) => JSON.stringify(task) !== JSON.stringify(x))].slice(0, 25)
   localStorage.setItem(key, JSON.stringify(tasks.value))
   note.value = t('任务已保存', 'Task saved')
@@ -65,6 +74,7 @@ function save() {
 function restore(task: Task) {
   ends.value = task.ends.map((e) => ({ ...e }))
   exclude.value = task.exclude
+  strict.value = task.strict ?? true
   reset()
 }
 function remove(i: number) {
@@ -132,6 +142,7 @@ async function run(apply: boolean) {
       filter.value = ''
       const [id, items] = await invoke<[string, Row[]]>('sync_scan', {
         ends: ends.value,
+        strict: strict.value,
         exclude: exclude.value
           .split(',')
           .map((s) => s.trim())
@@ -140,7 +151,10 @@ async function run(apply: boolean) {
       token.value = id
       rows.value = items
       selected.value = new Set(items.filter(safe).map((x) => x.index))
-      if (!items.length) note.value = t('两个目录内容一致', 'Folders match')
+      if (!items.length)
+        note.value = strict.value
+          ? t('两个目录内容一致', 'Folders match')
+          : t('快速比较未发现变化', 'No changes detected in quick mode')
     } else {
       const id = token.value
       token.value = ''
@@ -206,12 +220,17 @@ async function run(apply: boolean) {
           {{ t('保存任务', 'Save task') }}
         </button>
       </div>
-      <small>{{
-        t(
-          '单向更新 · 全文比较会读取两端文件 · 保留目标独有文件',
-          'One way · Reads both sides · Keeps destination-only files',
-        )
-      }}</small>
+      <div>
+        <select v-model="strict">
+          <option :value="true">{{ t('完整比较', 'Full comparison') }}</option>
+          <option :value="false">{{ t('快速比较', 'Quick comparison') }}</option>
+        </select>
+        <small>{{
+          strict
+            ? t('读取两端内容 · 保留目标独有文件', 'Reads both sides · Keeps destination-only files')
+            : t('大小和时间未变时复用上次结果', 'Reuse hashes when size and time match')
+        }}</small>
+      </div>
     </fieldset>
     <template v-if="token && rows.length">
       <div>

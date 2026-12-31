@@ -1122,6 +1122,10 @@ function openSync(path: string) {
     peer?.path ? { id: peer.id, path: peer.path } : undefined,
   )
 }
+function syncTasks() {
+  closeModal()
+  setTimeout(() => folderSync.value?.openTasks(), 150)
+}
 function reloadSync() {
   for (const tab of tabs.value)
     if (tab.id.startsWith('f')) for (const v of views(tab)) if (v.path && !v.loading) void load(v, v.path)
@@ -5325,6 +5329,9 @@ onBeforeUnmount(() => {
                 <small>{{ tr('保留已有文件和已完成的传输。') }}</small>
               </template>
               <div v-if="modal === 'queue'" class="ks-jobs">
+                <button type="button" v-if="!android" @click="syncTasks">
+                  <FolderSync />{{ tr('同步文件夹…') }}
+                </button>
                 <label class="parallel"
                   >{{ tr('并行主机数')
                   }}<select v-model.number="parallel">

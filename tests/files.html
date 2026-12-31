@@ -55,6 +55,24 @@
   mockIPC(
     async (cmd, a) => {
       switch (cmd) {
+        case 'sync_pick':
+          return ['test-root', '/local']
+        case 'sync_scan':
+          window.syncEnds = a.ends
+          return [
+            'sync-id',
+            ['create', 'replace', 'keep'].map((action, index) => ({
+              index,
+              action,
+              size: '12',
+              path: action,
+            })),
+          ]
+        case 'sync_apply':
+          window.syncSelection = a.selected
+          return []
+        case 'sync_control':
+          return ''
         case 'release_info':
           if (a.action === 'mode') return window.installMode || 'installed'
           if (a.action === 'install') {

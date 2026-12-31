@@ -42,21 +42,21 @@ async fn sync_three_routes() -> Result<()> {
         if round == 1 {
             fs::write(dir.join("demo"), b"efgh")?
         }
-        for (src, dst) in [
-            (&local, &roots[0]),
-            (&roots[0], &roots[1]),
-            (&roots[1], &dest),
+        for (src, dst, sa, sb) in [
+            (&local, &roots[0], None, Some(&a)),
+            (&roots[0], &roots[1], Some(&a), Some(&b)),
+            (&roots[1], &dest, Some(&b), None),
         ] {
             let items = plan(
-                src.scan(&[], &stop, |_| {}).await?,
-                dst.scan(&[], &stop, |_| {}).await?,
+                src.scan(sa, &[], &stop, |_| {}).await?,
+                dst.scan(sb, &[], &stop, |_| {}).await?,
             );
             for c in items.iter().filter(|c| c.action != "keep") {
                 dst.apply(src, c, &tr, uuid::Uuid::new_v4()).await?
             }
             assert!(plan(
-                src.scan(&[], &stop, |_| {}).await?,
-                dst.scan(&[], &stop, |_| {}).await?
+                src.scan(sa, &[], &stop, |_| {}).await?,
+                dst.scan(sb, &[], &stop, |_| {}).await?
             )
             .iter()
             .all(|c| c.action == "keep"));
@@ -67,8 +67,8 @@ async fn sync_three_routes() -> Result<()> {
     assert_eq!(fs::read(output.join("demo"))?, b"efgh");
     fs::write(dir.join("demo"), b"next")?;
     let changes = plan(
-        local.scan(&[], &stop, |_| {}).await?,
-        dest.scan(&[], &stop, |_| {}).await?,
+        local.scan(None, &[], &stop, |_| {}).await?,
+        dest.scan(None, &[], &stop, |_| {}).await?,
     );
     fs::write(output.join("demo"), b"race")?;
     assert!(dest
@@ -76,5 +76,46 @@ async fn sync_three_routes() -> Result<()> {
         .await
         .is_err());
     assert_eq!(fs::read(output.join("demo"))?, b"race");
+    Ok(())
+}
+
+#[test]
+fn conflicting_parent_blocks_descendants() {
+    let a = Tree::from([
+        ("root".into(), Mark::Directory),
+        ("root/file".into(), Mark::File(0, [0; 32])),
+    ]);
+    let b = Tree::from([("root".into(), Mark::File(1, [1; 32]))]);
+    let rows = plan(a, b);
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.action == "blocked"));
+}
+#[tokio::test]
+async fn scan_filters_cancellation_and_cache() -> Result<()> {
+    let d = env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    fs::create_dir(&d)?;
+    fs::write(d.join("a"), b"123")?;
+    fs::write(d.join("skip.log"), b"456")?;
+    let stop = AtomicBool::new(false);
+    let r = Root::Local(d.clone());
+    let mut cache = Cache::new();
+    let skip = ["*.log".into()];
+    let first = r
+        .scan_cached(None, &skip, &stop, |_| {}, &mut cache)
+        .await?;
+    assert_eq!(first.len(), 1);
+    assert_eq!(
+        first,
+        r.scan_cached(None, &skip, &stop, |_| {}, &mut cache)
+            .await?
+    );
+    assert!(r
+        .scan(None, &[], &AtomicBool::new(true), |_| {})
+        .await
+        .is_err());
+    fs::write(d.join(".ease-test.part"), b"old")?;
+    assert!(r.scan(None, &[], &stop, |_| {}).await.is_err());
+    assert_eq!(fs::read(d.join(".ease-test.part"))?, b"old");
+    fs::remove_dir_all(d)?;
     Ok(())
 }

@@ -1,5 +1,6 @@
 //! One-way, content-verified folder sync. All paths below an endpoint are relative.
 use super::*;
+use russh_sftp::client::RawSftpSession;
 use russh_sftp::{client::error::Error, protocol::StatusCode};
 use serde::Serialize;
 use std::{collections::BTreeMap, path::PathBuf};
@@ -15,6 +16,7 @@ pub enum Mark {
     Special,
 }
 pub type Tree = BTreeMap<String, Mark>;
+pub type Cache = BTreeMap<String, (u64, u64, [u8; 32])>;
 #[derive(Clone, Debug, Serialize)]
 pub struct Change {
     pub path: String,
@@ -48,6 +50,18 @@ pub fn plan(mut a: Tree, b: Tree) -> Vec<Change> {
         out.push(change(p, Some(m), None, action))
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut blocked = std::collections::HashSet::new();
+    for c in &mut out {
+        if c.path
+            .match_indices('/')
+            .any(|(i, _)| blocked.contains(&c.path[..i]))
+        {
+            c.action = "blocked".into();
+        }
+        if c.action == "blocked" {
+            blocked.insert(c.path.clone());
+        }
+    }
     out
 }
 fn change(path: String, source: Option<Mark>, target: Option<Mark>, action: &str) -> Change {
@@ -194,14 +208,60 @@ impl Root {
     }
     pub async fn scan(
         &self,
+        session: Option<&Session>,
         exclude: &[String],
         stop: &AtomicBool,
         progress: impl Fn(usize) + Send,
     ) -> Result<Tree> {
+        self.scan_cached(session, exclude, stop, progress, &mut Cache::new())
+            .await
+    }
+    async fn modified(&self, p: &str) -> Result<Option<u64>> {
+        Ok(match self {
+            Self::Local(root) => fs::symlink_metadata(root.join(p))
+                .await?
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .and_then(|d| d.as_nanos().try_into().ok()),
+            Self::Remote(s, _) => s
+                .symlink_metadata(self.remote_path(p))
+                .await?
+                .mtime
+                .map(u64::from),
+        })
+    }
+    pub async fn scan_cached(
+        &self,
+        session: Option<&Session>,
+        exclude: &[String],
+        stop: &AtomicBool,
+        progress: impl Fn(usize) + Send,
+        cache: &mut Cache,
+    ) -> Result<Tree> {
+        let raw = if let Some(session) = session {
+            Some(
+                timeout(IO_LIMIT, async {
+                    let mut ch = session.0.channel_open_session().await?;
+                    ch.request_subsystem(true, "sftp").await?;
+                    wait_for_request(&mut ch, "SFTP").await?;
+                    let raw = RawSftpSession::new(ch.into_stream());
+                    raw.set_timeout(IO_LIMIT.as_secs());
+                    raw.init().await?;
+                    Ok::<_, anyhow::Error>(raw)
+                })
+                .await??,
+            )
+        } else {
+            None
+        };
         let mut stack = vec![String::new()];
         let mut tree = Tree::new();
         while let Some(dir) = stack.pop() {
             ensure!(!stop.load(Ordering::Relaxed), "Cancelled");
+            if !dir.is_empty() {
+                self.parents(&dir).await?;
+            }
             ensure!(
                 self.kind(&dir).await? == Some(Mark::Directory),
                 "Directory changed"
@@ -211,6 +271,10 @@ impl Root {
                 Self::Local(root) => {
                     let mut rd = fs::read_dir(root.join(&dir)).await?;
                     while let Some(e) = rd.next_entry().await? {
+                        ensure!(
+                            names.len() < 100000 && !stop.load(Ordering::Relaxed),
+                            "Scan cancelled or limit exceeded"
+                        );
                         names.push(
                             e.file_name()
                                 .into_string()
@@ -218,18 +282,51 @@ impl Root {
                         )
                     }
                 }
-                Self::Remote(s, root) => {
+                Self::Remote(_, root) => {
                     let base = if dir.is_empty() {
                         root.clone()
                     } else {
                         self.remote_path(&dir)
                     };
-                    for e in list(s, &base).await? {
-                        names.push(e.name)
+                    let reader = raw.as_ref().context("Missing scan session")?;
+                    let handle = reader.opendir(base).await?.handle;
+                    let result = async {
+                        loop {
+                            ensure!(!stop.load(Ordering::Relaxed), "Cancelled");
+                            match reader.readdir(&handle).await {
+                                Ok(batch) => {
+                                    ensure!(!batch.files.is_empty(), "Empty SFTP response");
+                                    for e in batch.files {
+                                        if e.filename == "." || e.filename == ".." {
+                                            continue;
+                                        }
+                                        ensure!(names.len() < 100000, "Directory limit exceeded");
+                                        names.push(e.filename);
+                                    }
+                                }
+                                Err(Error::Status(status))
+                                    if status.status_code == StatusCode::Eof =>
+                                {
+                                    break
+                                }
+                                Err(e) => return Err(e.into()),
+                            }
+                        }
+                        Ok::<_, anyhow::Error>(())
                     }
+                    .await;
+                    reader.close(handle).await?;
+                    result?;
                 }
             }
             for name in names {
+                if name.starts_with(".ease-")
+                    && (name.ends_with(".part")
+                        || name.ends_with(".part.bak")
+                        || name.ends_with(".part.probe"))
+                {
+                    bail!("Review unfinished transfer before syncing: {dir}/{name}");
+                }
                 if exclude.iter().any(|pat| {
                     pat.strip_prefix('*')
                         .map_or(pat == &name, |s| name.ends_with(s))
@@ -242,7 +339,31 @@ impl Root {
                 } else {
                     format!("{dir}/{name}")
                 };
-                let mark = self.mark(&p, stop).await?.context("Entry disappeared")?;
+                ensure!(!stop.load(Ordering::Relaxed), "Cancelled");
+                let mark = match self.kind(&p).await?.context("Entry disappeared")? {
+                    Mark::File(n, _) => {
+                        let time = self.modified(&p).await?;
+                        if let Some((_, _, digest)) = cache
+                            .get(&p)
+                            .filter(|(len, t, _)| *len == n && Some(*t) == time)
+                        {
+                            Mark::File(n, *digest)
+                        } else {
+                            let mark = self.mark(&p, stop).await?.context("Entry disappeared")?;
+                            if let (Mark::File(len, digest), Some(t)) = (&mark, time) {
+                                ensure!(
+                                    *len == n && self.modified(&p).await? == time,
+                                    "File changed during scan"
+                                );
+                                cache.insert(p.clone(), (n, t, *digest));
+                            } else {
+                                cache.remove(&p);
+                            }
+                            mark
+                        }
+                    }
+                    other => other,
+                };
                 if mark == Mark::Directory {
                     stack.push(p.clone())
                 }
