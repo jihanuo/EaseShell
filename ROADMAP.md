@@ -11,6 +11,7 @@
 | M5.1 | Split terminals, tab navigation, pins, config import, command palette, saved layout | Included in the developer preview |
 | M5.2 | Snippets, command navigation and one-time reminders | Included in v0.2 where supported. No background shell commands. |
 | [v0.2](docs/V0.2_PRODUCT_AND_DEVELOPMENT.md) | Desktop clipboard, file handoff, search, saved workspaces and [settings](docs/SETTINGS.md#english) | Windows x64 developer preview. See [validation](docs/VALIDATION.md) |
+| [Cross-platform preview](https://github.com/jihanuo/EaseShell/releases/tag/v0.3.0-platform.1) | Ubuntu 24.04 x64, macOS Intel and Apple Silicon, Android ARM64 | Test builds available. Manual device acceptance pending |
 | Android | One-handed session switcher, extra keys and system documents | Debug builds only. ARM64 hardware acceptance pending |
 | M6 | Platform previews | Publish separately after device validation |
 | M7 | Stable releases | Pending upgrade, usability, reliability and distribution checks |
@@ -24,4 +25,4 @@
 
 ## 中文进度
 
-当前开放 Windows x64 开发预览。[v0.2](docs/V0.2_PRODUCT_AND_DEVELOPMENT.md) 改进了系统粘贴、终端文件传输、工作区恢复和[设置页面](docs/SETTINGS.md)。[验收记录](docs/VALIDATION.md)区分自动化结果和实机待办。下一步是 Windows 日常试用、输入法和多屏混合缩放拖放验收。macOS、Linux 桌面和 Android 在各自完成设备验证后才会提供下载。编译检查和回环测试不能代替实机验收。
+可[按系统下载](https://jihanuo.github.io/EaseShell/#start) Windows x64 预览版，以及 Ubuntu 24.04 x64、macOS 双架构和 Android ARM64 调试测试包。[验收记录](docs/VALIDATION.md)区分自动化结果和实机待办。下一步包括 Windows 日常试用、输入法和多屏拖放验证，以及其他平台的设备验收。

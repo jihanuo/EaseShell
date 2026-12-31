@@ -17,14 +17,21 @@
       content="An open-source SSH terminal and SFTP file manager. Transfer files by drag and drop, edit remote files and monitor your server."
     />
     <meta property="og:url" content="https://jihanuo.github.io/EaseShell/" />
-    <meta property="og:image" content="https://jihanuo.github.io/EaseShell/images/workspace-zh.png?v=0301" />
+    <meta property="og:image" content="https://jihanuo.github.io/EaseShell/images/workspace-zh.png?v=0302" />
     <meta property="og:image:width" content="1650" />
     <meta property="og:image:height" content="950" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="canonical" href="https://jihanuo.github.io/EaseShell/" />
     <link rel="icon" type="image/svg+xml" href="mark.svg" />
-    <link rel="stylesheet" href="style.css?v=0301" />
-    <script defer src="site.js?v=0301"></script>
+    <link rel="stylesheet" href="style.css?v=0302" />
+    <script defer src="site.js?v=0302"></script>
+    <noscript
+      ><style>
+        #preview .window {
+          display: none;
+        }
+      </style></noscript
+    >
   </head>
   <body id="top">
     <svg aria-hidden="true" class="defs" xmlns="http://www.w3.org/2000/svg">
@@ -114,10 +121,15 @@
             ><svg aria-hidden="true"><use href="#arrow" /></svg
           ></a>
           <h1 data-en="SSH terminal and SFTP">SSH 终端与文件管理</h1>
-          <p data-en="Run commands and browse remote files side by side. Drag files to transfer them or double-click to edit.">一边运行命令，一边浏览远程目录。拖放文件即可上传或下载，双击打开远程编辑器。</p>
+          <p
+            data-en="Run commands and browse remote files side by side. Drag files to transfer them or double-click to edit."
+          >
+            在同一个窗口运行命令、浏览远程目录。拖放传文件，双击改配置。
+          </p>
           <div class="actions">
             <a
               class="primary"
+              id="get-app"
               href="https://github.com/jihanuo/EaseShell/releases/download/v0.3.0/EaseShell-v0.3.0-windows-x64-Setup.exe"
               ><svg aria-hidden="true"><use href="#windows" /></svg
               ><span data-en="Windows setup">下载 Windows 安装版</span></a
@@ -128,13 +140,17 @@
             >
           </div>
           <p class="version">
-            <span data-en="x64 · 4.15 MB · Unsigned preview">x64 · 4.15 MB · 未签名预览版</span> ·
+            <span id="platform-info" data-en="x64 · 4.15 MB · Unsigned preview"
+              >x64 · 4.15 MB · 未签名预览版</span
+            >
+            ·
             <a
               class="portable"
               href="https://github.com/jihanuo/EaseShell/releases/download/v0.3.0/EaseShell-v0.3.0-windows-x64.zip"
               data-en="Portable ZIP"
               >免安装 ZIP</a
             >
+            <a class="all-platforms" href="#start" data-en="All platforms">全部平台</a>
           </p>
         </div>
         <div class="stage wrap" id="workspace">
@@ -204,7 +220,6 @@
             <button class="window" aria-label="放大桌面界面" data-label="Enlarge desktop screenshot">
               <img
                 id="shot"
-                src="images/workspace-zh.png?v=0301"
                 alt="终端与 SFTP 文件列表并排显示"
                 width="1650"
                 height="950"
@@ -215,6 +230,13 @@
                 ><svg aria-hidden="true"><use href="#expand" /></svg
               ></span>
             </button>
+            <noscript
+              ><img
+                src="images/workspace-zh.png?v=0302"
+                alt="终端与 SFTP 文件列表并排显示"
+                width="1650"
+                height="950"
+            /></noscript>
             <p id="description" aria-live="polite">
               在终端切换目录时，文件栏可以自动跟随。需远程 Shell 支持。
             </p>
@@ -229,17 +251,27 @@
             <button data-time="0" aria-pressed="true" aria-controls="movie">
               <span class="num">01</span>
               <strong data-en="Upload the script">上传脚本</strong>
-              <span class="desc" data-en="Copy the script, press Ctrl+Shift+V in the terminal and confirm the folder.">复制本地脚本，在终端按 Ctrl+Shift+V，确认上传目录。</span>
+              <span
+                class="desc"
+                data-en="Copy the script, press Ctrl+Shift+V in the terminal and confirm the folder."
+                >复制本地脚本，在终端按 Ctrl+Shift+V，确认上传目录。</span
+              >
             </button>
             <button data-time="11.3" aria-pressed="false" aria-controls="movie">
               <span class="num">02</span>
               <strong data-en="Review the report">查看报告</strong>
-              <span class="desc" data-en="Run the script on the left. Refresh the folder on the right and double-click the report.">在左侧运行脚本，刷新右侧目录，双击打开报告。</span>
+              <span
+                class="desc"
+                data-en="Run the script on the left. Refresh the folder on the right and double-click the report."
+                >在左侧运行脚本，刷新右侧目录，双击打开报告。</span
+              >
             </button>
             <button data-time="19.98" aria-pressed="false" aria-controls="movie">
               <span class="num">03</span>
               <strong data-en="Download the report">下载报告</strong>
-              <span class="desc" data-en="Drag the report into Windows File Explorer.">把报告拖到 Windows 文件资源管理器中。</span>
+              <span class="desc" data-en="Drag the report into Windows File Explorer."
+                >把报告拖到 Windows 文件资源管理器中。</span
+              >
             </button>
           </div>
         </div>
@@ -255,13 +287,12 @@
                 preload="none"
                 aria-label="文件往返演示"
                 data-label="File transfer walkthrough"
-                poster="images/paste-zh.png?v=0301"
-                src="images/walkthrough-zh.webm?v=0301"
+                src="images/walkthrough-zh.webm?v=0302"
               >
                 <track
                   default
                   kind="captions"
-                  src="images/walkthrough-zh.vtt?v=0301"
+                  src="images/walkthrough-zh.vtt?v=0302"
                   srclang="zh"
                   label="简体中文"
                 />
@@ -298,7 +329,7 @@
             <span data-en="App demo with sample files and a simulated host"
               >应用录屏 · 示例文件与模拟主机</span
             >
-            <a id="clip-link" href="images/walkthrough-zh.webm?v=0301"
+            <a id="clip-link" href="images/walkthrough-zh.webm?v=0302"
               ><span data-en="Open video">单独播放</span><svg aria-hidden="true"><use href="#up" /></svg
             ></a>
             <a class="examples" href="https://github.com/jihanuo/EaseShell/tree/main/examples"
@@ -312,7 +343,9 @@
           <div class="copy">
             <div class="eyebrow" data-en="Android · Developer preview">Android · 开发预览</div>
             <h2 data-en="SSH on Android">手机上的 SSH 终端</h2>
-            <p data-en="Switch between the terminal and files without reconnecting.">在终端和文件之间切换，无需重新连接。</p>
+            <p data-en="Switch between the terminal and files without reconnecting.">
+              在终端和文件之间切换，无需重新连接。
+            </p>
             <div class="modes" role="group" aria-label="预览手机界面" data-label="Preview mobile screens">
               <button data-phone="hosts" data-en="Hosts" aria-pressed="false" aria-controls="phone-screen">
                 主机
@@ -344,18 +377,20 @@
           </div>
           <div class="devices" aria-label="Android 界面预览" data-label="Android interface preview">
             <div class="handset back" aria-hidden="true">
-              <img loading="lazy" src="images/phone-terminal-zh.png?v=0301" alt="" width="780" height="1608" />
+              <img loading="lazy" alt="" width="780" height="1608" />
             </div>
             <button class="handset front" aria-label="放大手机界面" data-label="Enlarge phone screenshot">
               <img
                 id="phone-screen"
                 loading="lazy"
-                src="images/phone-files-zh.png?v=0301"
                 alt="单栏文件与底部操作区"
                 width="780"
                 height="1608"
                 draggable="false"
               />
+              <noscript
+                ><img src="images/phone-files-zh.png?v=0302" alt="手机文件管理" width="780" height="1608"
+              /></noscript>
             </button>
           </div>
         </div>
@@ -364,17 +399,30 @@
       <section class="faq wrap" id="recovery">
         <div>
           <h2 data-en="Hosts and sessions">主机与会话</h2>
-          <img src="images/monitor-030.png" loading="lazy" alt="CPU · GPU · RAM · I/O" style="max-width:100%;height:auto;margin-top:22px;border-radius:8px" />
+          <img
+            src="images/monitor-030.png"
+            loading="lazy"
+            alt="CPU · GPU · RAM · I/O"
+            style="max-width: 100%; height: auto; margin-top: 22px; border-radius: 8px"
+          />
         </div>
         <div class="questions">
           <h3 data-en="Host monitoring">主机监控</h3>
-          <p data-en="Check CPU, memory and network speed in the status bar. Click for disks and processes.">底栏显示 CPU、内存和网速。点开查看磁盘和进程。</p>
+          <p data-en="Check CPU, memory and network speed in the status bar. Click for disks and processes.">
+            底栏显示 CPU、内存和网速。点开查看磁盘和进程。
+          </p>
           <h3 data-en="Resumable transfers">断点续传</h3>
-          <p data-en="Reconnect and select the same file and folder to resume an upload or download.">重新连接后，选择同一文件和目录，继续上传或下载。</p>
+          <p data-en="Reconnect and select the same file and folder to resume an upload or download.">
+            重新连接后，选择同一文件和目录，继续上传或下载。
+          </p>
           <h3 data-en="Workspace recovery">恢复工作区</h3>
-          <p data-en="Reopen tabs and folders. Enable local drafts to recover unsaved edits.">重新打开上次的标签页和目录。开启本地草稿后，还能找回未保存的修改。</p>
+          <p data-en="Reopen tabs and folders. Enable local drafts to recover unsaved edits.">
+            重新打开上次的标签页和目录。开启本地草稿后，还能找回未保存的修改。
+          </p>
           <h3 data-en="Jump hosts and port forwarding">跳板机与端口转发</h3>
-          <p data-en="Connect through a jump host or forward a remote service to a local port.">通过跳板机连接内网主机，或将远程服务转发到本地端口。</p>
+          <p data-en="Connect through a jump host or forward a remote service to a local port.">
+            通过跳板机连接内网主机，或将远程服务转发到本地端口。
+          </p>
         </div>
       </section>
 
@@ -387,20 +435,34 @@
         </div>
         <div class="questions">
           <details>
-            <summary data-en="Can I use my existing SSH configuration?">可以直接用已有的 SSH 配置吗？</summary>
-            <p data-en="Yes. Import your OpenSSH config to use the key files it specifies.">可以。导入 OpenSSH 配置后，连接时会使用配置中指定的私钥。</p>
+            <summary data-en="Can I use my existing SSH configuration?">
+              可以直接用已有的 SSH 配置吗？
+            </summary>
+            <p data-en="Yes. Import your OpenSSH config to use the key files it specifies.">
+              可以。导入 OpenSSH 配置后，连接时会使用配置中指定的私钥。
+            </p>
           </details>
           <details>
             <summary data-en="What if a file already exists?">遇到同名文件怎么办？</summary>
-            <p data-en="Skip the transfer or keep both files. The editor warns you if the remote file changed before you save.">传输时可以跳过或保留两个文件。编辑时如果远端文件有变化，保存前会提示你确认。</p>
+            <p
+              data-en="Skip the transfer or keep both files. The editor warns you if the remote file changed before you save."
+            >
+              传输时可以跳过或保留两个文件。编辑时如果远端文件有变化，保存前会提示你确认。
+            </p>
           </details>
           <details>
             <summary data-en="Where are passwords stored?">密码保存在哪里？</summary>
-            <p data-en="On Windows, Credential Manager stores saved passwords and key passphrases.">Windows 版使用系统凭据管理器保存密码和私钥口令。</p>
+            <p data-en="On Windows, Credential Manager stores saved passwords and key passphrases.">
+              Windows 版使用系统凭据管理器保存密码和私钥口令。
+            </p>
           </details>
           <details>
             <summary data-en="Should I use the installer or ZIP?">安装版和 ZIP 有什么区别？</summary>
-            <p data-en="Setup adds shortcuts and supports in-app updates. For portable mode, extract the ZIP and run easeshell.exe --portable.">安装版会创建快捷方式，支持应用内更新。使用便携模式时，解压 ZIP 后运行 easeshell.exe --portable。</p>
+            <p
+              data-en="Setup adds shortcuts and supports in-app updates. For portable mode, extract the ZIP and run easeshell.exe --portable."
+            >
+              安装版会创建快捷方式，支持应用内更新。使用便携模式时，解压 ZIP 后运行 easeshell.exe --portable。
+            </p>
           </details>
         </div>
       </section>
@@ -409,30 +471,93 @@
         <div class="wrap">
           <img class="mark" alt="" src="mark.svg" width="56" height="56" />
           <h2 data-en="Download EaseShell">下载 EaseShell</h2>
-          <p data-en="Windows x64 · Unsigned preview · Requires WebView2">Windows x64 · 未签名预览版 · 需要 WebView2</p>
-          <div class="actions">
-            <a
-              class="primary"
-              href="https://github.com/jihanuo/EaseShell/releases/download/v0.3.0/EaseShell-v0.3.0-windows-x64-Setup.exe"
-              ><svg aria-hidden="true"><use href="#windows" /></svg
-              ><span data-en="Windows setup">下载 Windows 安装版</span></a
-            >
-            <a
-              class="secondary portable"
-              href="https://github.com/jihanuo/EaseShell/releases/download/v0.3.0/EaseShell-v0.3.0-windows-x64.zip"
-              ><span data-en="Portable ZIP">免安装 ZIP</span><svg aria-hidden="true"><use href="#up" /></svg
-            ></a>
+          <div class="platforms" hidden role="group" aria-label="选择系统" data-label="Choose your platform">
+            <button data-os="windows" aria-controls="get-windows">Windows</button>
+            <button data-os="macos" aria-controls="get-macos">macOS</button>
+            <button data-os="linux" aria-controls="get-linux">Linux</button>
+            <button data-os="android" aria-controls="get-android">Android</button>
           </div>
-          <p class="version">
-            <a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.3.0-platform.1" data-en="Test builds for Ubuntu, macOS and Android">Ubuntu、macOS 和 Android 测试版</a><br />
+          <div id="get-windows" class="build">
+            <p data-en="Windows x64 · Unsigned preview · Requires WebView2">
+              Windows x64 · 未签名预览版 · 需要 WebView2
+            </p>
+            <div class="actions">
+              <a
+                class="primary"
+                href="https://github.com/jihanuo/EaseShell/releases/download/v0.3.0/EaseShell-v0.3.0-windows-x64-Setup.exe"
+              >
+                <svg aria-hidden="true"><use href="#windows" /></svg
+                ><span data-en="Windows setup">下载 Windows 安装版</span>
+              </a>
+              <a
+                class="secondary portable"
+                href="https://github.com/jihanuo/EaseShell/releases/download/v0.3.0/EaseShell-v0.3.0-windows-x64.zip"
+              >
+                <span data-en="Portable ZIP">免安装 ZIP</span
+                ><svg aria-hidden="true"><use href="#down" /></svg>
+              </a>
+            </div>
+          </div>
+          <div id="get-macos" class="build">
+            <p data-en="macOS · Test build · Ad hoc signed, not notarized">
+              macOS · 测试版 · 临时签名，未经 Apple 公证
+            </p>
+            <div class="actions">
+              <a
+                class="primary"
+                href="https://github.com/jihanuo/EaseShell/releases/download/v0.3.0-platform.1/EaseShell-v0.3.0-macos-arm64.dmg"
+              >
+                <svg aria-hidden="true"><use href="#down" /></svg>Apple Silicon · DMG
+              </a>
+              <a
+                class="secondary"
+                href="https://github.com/jihanuo/EaseShell/releases/download/v0.3.0-platform.1/EaseShell-v0.3.0-macos-x86_64.dmg"
+              >
+                <svg aria-hidden="true"><use href="#down" /></svg>Intel · DMG
+              </a>
+            </div>
+          </div>
+          <div id="get-linux" class="build">
+            <p data-en="Ubuntu 24.04 x64 · Test build · 5.18 MB">Ubuntu 24.04 x64 · 测试版 · 5.18 MB</p>
+            <div class="actions">
+              <a
+                class="primary"
+                href="https://github.com/jihanuo/EaseShell/releases/download/v0.3.0-platform.1/EaseShell-v0.3.0-linux-amd64.deb"
+              >
+                <svg aria-hidden="true"><use href="#down" /></svg
+                ><span data-en="Download DEB">下载 DEB 安装包</span>
+              </a>
+            </div>
+          </div>
+          <div id="get-android" class="build">
+            <p data-en="Android ARM64 · Debug build for test devices only · 50.79 MB">
+              Android ARM64 · 调试版，仅限测试设备 · 50.79 MB
+            </p>
+            <div class="actions">
+              <a
+                class="primary"
+                href="https://github.com/jihanuo/EaseShell/releases/download/v0.3.0-platform.1/EaseShell-v0.3.0-android-arm64-debug.apk"
+              >
+                <svg aria-hidden="true"><use href="#down" /></svg
+                ><span data-en="Download debug APK">下载调试版 APK</span>
+              </a>
+            </div>
+          </div>
+          <p class="version" id="release-links">
             <a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.3.0">v0.3.0</a> ·
-            <a href="https://github.com/jihanuo/EaseShell/releases" data-en="All releases">历史版本</a> ·
             <a
               href="https://github.com/jihanuo/EaseShell/releases/download/v0.3.0/SHA256SUMS.txt"
               data-en="Checksums"
               >校验文件</a
             >
+            ·
+            <a href="https://github.com/jihanuo/EaseShell/releases" data-en="All releases">历史版本</a>
           </p>
+          <noscript
+            ><a href="https://github.com/jihanuo/EaseShell/releases/tag/v0.3.0-platform.1"
+              >Linux、macOS 和 Android 测试说明</a
+            ></noscript
+          >
         </div>
       </section>
     </main>

@@ -71,7 +71,7 @@ try {
     const bad = await page.evaluate(() =>
       [
         ...document.querySelectorAll(
-          'body,nav,.wrap,.copy,.hero-text,.scenes,.scenes button,.actions,.actions a,.faq,.steps button,.modes,.modes button,.demo-art,.timeline,.transport,.story,.phone-story,.devices,.questions,footer',
+          'body,nav,.wrap,.copy,.hero-text,.scenes,.scenes button,.actions,.actions a,.platforms,.build,.faq,.steps button,.modes,.modes button,.demo-art,.timeline,.transport,.story,.phone-story,.devices,.questions,footer',
         ),
       ]
         .filter((x) => x.clientWidth > 0 && x.scrollWidth > x.clientWidth + 1)
@@ -99,7 +99,6 @@ try {
       await checkWidth(width, height)
       if ([320, 390, 768, 1280].includes(width)) await take(language + width)
     }
-    assert.equal(await mediaVersion(), true)
     console.log(language, '13 layouts checked')
     await page.setViewportSize({ width: 1300, height: 835 })
     for (const view of ['workspace', 'paste', 'files', 'editor', 'connect', 'settings']) {
@@ -137,6 +136,7 @@ try {
     assert.ok(await page.locator('#zoom.actual').isVisible())
     await page.locator('.close').click()
     await page.locator('#mobile').scrollIntoViewIfNeeded()
+    assert.equal(await mediaVersion(), true)
     await take('phones-' + language)
     await page.click('.watch')
     await page.waitForFunction(() => document.querySelector('video').currentTime > 0.3)
@@ -194,10 +194,10 @@ try {
           '-windows-x64.zip',
       ),
     )
-    const urls = await page.locator('a.primary').evaluateAll((links) => links.map((l) => l.href))
+    const urls = await page.locator('#get-windows a.primary').evaluateAll((links) => links.map((l) => l.href))
     assert.deepEqual(
       urls,
-      Array(2).fill(
+      Array(1).fill(
         'https://github.com/jihanuo/EaseShell/releases/download/v' +
           version +
           '/EaseShell-v' +
@@ -247,6 +247,65 @@ try {
     new URL(document.querySelector('#phone-screen').src).pathname.endsWith('phone-settings-zh.png'),
   )
   assert.deepEqual(errors, [])
+  const assets = {
+    windows: ['windows-x64-Setup.exe', 'windows-x64.zip'],
+    linux: ['linux-amd64.deb'],
+    macos: ['macos-arm64.dmg', 'macos-x86_64.dmg'],
+    android: ['android-arm64-debug.apk'],
+  }
+  for (const [ua, os, width] of [
+    ['Windows NT 10.0; Win64; x64', 'windows', 1440],
+    ['X11; Linux x86_64', 'linux', 1280],
+    ['Macintosh; Intel Mac OS X 10_15_7', 'macos', 1024],
+    ['Linux; Android 14; Mobile', 'android', 390],
+    ['iPhone; CPU iPhone OS 18 like Mac OS X', '', 320],
+    ['CrOS x86_64', '', 800],
+  ]) {
+    const test = await browser.newPage({
+      userAgent: 'Mozilla/5.0 (' + ua + ')',
+      viewport: { width, height: 800 },
+      reducedMotion: 'reduce',
+    })
+    const initialImages = []
+    test.on('request', (req) => {
+      if (/\.(png|webm)\?/.test(req.url())) initialImages.push(new URL(req.url()).pathname.split('/').pop())
+    })
+    await test.goto(url + '?lang=en', { waitUntil: 'networkidle' })
+    assert.deepEqual(initialImages, ['workspace-en.png'], ua)
+    assert.equal(await test.locator('.build:visible').getAttribute('id'), 'get-' + (os || 'windows'))
+    const hero = test.locator('#get-app')
+    if (os === 'windows') assert.match(await hero.getAttribute('href'), /windows-x64-Setup\.exe$/)
+    else {
+      assert.equal(await hero.getAttribute('href'), '#start')
+      assert.doesNotMatch(await hero.innerText(), /Windows/)
+      await hero.click()
+    }
+    for (const [platform, files] of Object.entries(assets)) {
+      const choice = test.locator('[data-os=' + platform + ']')
+      await choice.press('Enter')
+      assert.equal(await choice.getAttribute('aria-pressed'), 'true')
+      assert.equal(new URL(test.url()).searchParams.get('os'), platform)
+      const base =
+        'https://github.com/jihanuo/EaseShell/releases/download/v' +
+        version +
+        (platform === 'windows' ? '/' : '-platform.1/')
+      assert.deepEqual(
+        await test.locator('.build:visible a').evaluateAll((a) => a.map((x) => x.href)),
+        files.map((f) => base + 'EaseShell-v' + version + '-' + f),
+      )
+      assert.equal(
+        await test.locator('#release-links a').nth(1).getAttribute('href'),
+        base + 'SHA256SUMS.txt',
+      )
+      assert.equal(await test.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    }
+    await test.locator('#language').click()
+    assert.match(await test.locator('.build:visible').innerText(), /调试版/)
+    await test.reload()
+    await test.locator('[data-os=android][aria-pressed=true]').waitFor()
+    await test.close()
+  }
+  console.log('Platform downloads, build types, deep links and deferred media passed')
   console.log('Passed links, view tabs, keyboard, zoom, translated URLs, video and display geometry', url)
 } finally {
   await browser.close()

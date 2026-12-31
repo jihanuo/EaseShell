@@ -18,7 +18,7 @@
 在资源管理器复制文件，回到 SSH 终端粘贴，确认目录就能上传。命令写到一半也能继续。终端和文件共用一个连接，双击远程配置就能改，结果可以拖回桌面。
 
 **v0.3.0 · Windows x64 开发预览版 · 安装包 4.15 MB · MIT**
-程序尚未签名，建议先在测试主机上试用。macOS、Linux 桌面和 Android 客户端待实机验收。
+Windows 安装包尚未签名。[下载其他平台测试版](https://jihanuo.github.io/EaseShell/#start) · Ubuntu 24.04 x64、macOS（Apple Silicon / Intel）和 Android ARM64 调试版。[查看测试范围](https://github.com/jihanuo/EaseShell/releases/tag/v0.3.0-platform.1)。
 
 **v0.3.0 新增**　底栏实时监控、断线续传、工作区恢复、可选本机草稿和双栏同步浏览。右键主机可通过已连接的跳板机登录，或启动本地端口转发。按 Ctrl+Shift+P 搜索「迁移主机配置」或 tmux。
 
@@ -71,7 +71,7 @@
 
 ## 手机体验
 
-手机独立设计了主机列表、会话切换、文件操作面板和终端扩展键。上传和保存通过系统文件选择器完成。[查看 Android 交互预览](https://jihanuo.github.io/EaseShell/#mobile)。真机验收后再提供下载。
+点主机名进入终端，点文件夹浏览目录。长按多选文件，上传和保存使用系统文件选择器。[查看手机界面](https://jihanuo.github.io/EaseShell/#mobile) · [Android ARM64 调试版](https://jihanuo.github.io/EaseShell/?os=android#start)仅供测试设备使用，真机验收仍在进行中。
 
 ## 预览版边界
 
