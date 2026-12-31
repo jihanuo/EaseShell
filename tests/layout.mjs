@@ -63,6 +63,12 @@ try {
   await page.waitForFunction(() => !!window.finishSlow)
   await report('file://localhost/work')
   await crumb(0, 'work').waitFor()
+  assert.equal(
+    await page.evaluate(() =>
+      window.stoppedListings.includes(window.listings.find((a) => a.path === '/slow').token),
+    ),
+    true,
+  )
   await page.evaluate(() => window.finishSlow())
   await report('file://other/foreign')
   await page.waitForTimeout(260)
@@ -133,9 +139,52 @@ try {
   await btn(pane(0), '上一级').click()
   await crumb(0, 'logs').nth(1).waitFor({ state: 'hidden' })
   assert.equal(await link.getAttribute('aria-pressed'), 'false')
+  // Two views of the same host must never cancel each other. Let the old
+  // response arrive anyway to cover a race with a completed network read.
+  await page.evaluate(() => {
+    window.holdListings = true
+    window.heldListings = []
+    window.stoppedListings = []
+  })
+  await pane(0).locator('[data-file="logs"]').dblclick()
+  await pane(1).locator('[data-file="logs"]').dblclick()
+  await page.waitForFunction(() => window.heldListings.length === 2)
+  const [left, right] = await page.evaluate(() => window.listings.slice(-2))
+  assert.equal(left.id, right.id)
+  assert.ok(left.token && right.token && left.token !== right.token)
+  assert.deepEqual(await page.evaluate(() => window.stoppedListings), [])
+  await page.evaluate(() => (window.holdListings = false))
+  await crumb(0, 'work').click()
+  await crumb(0, 'logs').waitFor({ state: 'hidden' })
+  assert.deepEqual(await page.evaluate(() => window.stoppedListings), [left.token])
+  await page.evaluate(() => window.heldListings.forEach((finish) => finish()))
+  await crumb(1, 'logs').waitFor()
+  assert.equal(await crumb(0, 'logs').count(), 0)
+  assert.deepEqual(await page.evaluate(() => window.stoppedListings), [left.token])
+  await btn(pane(1), '上一级').click()
+  await crumb(1, 'logs').waitFor({ state: 'hidden' })
   await btn(pane(1), '仅保留此栏').click()
   await crumb(0, 'work').waitFor()
   assert.equal(await page.locator('.ks-file-pane').count(), 1)
+  // The old listing can arrive between Enter and the SFTP path lookup.
+  await page.evaluate(() => {
+    window.holdListings = window.holdResolve = true
+    window.heldListings = []
+  })
+  await pane(0).locator('[data-file="logs"]').dblclick()
+  await page.waitForFunction(() => window.heldListings.length === 1)
+  await btn(pane(0), '转到路径').click()
+  await manual.fill('/work/newer')
+  await manual.press('Enter')
+  await page.waitForFunction(() => !!window.resumeResolve)
+  await page.evaluate(() => {
+    window.holdListings = window.holdResolve = false
+    window.heldListings[0]()
+  })
+  await pane(0).locator('.ks-empty').waitFor({ state: 'hidden' })
+  await page.evaluate(() => window.resumeResolve())
+  await crumb(0, 'newer').waitFor()
+  assert.equal(await crumb(0, 'logs').count(), 0)
   await click('终端与文件分屏')
   assert.equal(await page.evaluate(() => window.terminalStarts), 1)
   assert.equal(await page.evaluate(() => window.terminalInput.join('')), 'echo draft')

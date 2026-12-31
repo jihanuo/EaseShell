@@ -31,6 +31,8 @@
   window.terminalChannels = []
   window.outputs = []
   window.paths = []
+  window.listings = []
+  window.stoppedListings = []
   window.reporters = []
   Object.defineProperty(navigator, 'clipboard', {
     value: {
@@ -221,6 +223,7 @@
           window.sessionChecks++
           return true
         case 'resolve_remote':
+          if (window.holdResolve) await new Promise((resolve) => (window.resumeResolve = resolve))
           return a.path.endsWith('.txt')
             ? [a.path.slice(0, a.path.lastIndexOf('/')) || '/', a.path.split('/').pop()]
             : [a.path, '']
@@ -307,8 +310,13 @@
           window.changes.push(a.change)
           if (a.change.name === 'logs') throw '目标已存在，请另存'
           return
+        case 'stop_browse':
+          window.stoppedListings.push(a.token)
+          return
         case 'browse':
           window.paths.push(a.path)
+          window.listings.push(a)
+          if (window.holdListings) await new Promise((resolve) => window.heldListings.push(resolve))
           if (window.deferBrowse) await new Promise((resolve) => (window.continueBrowse = resolve))
           if (a.path === '/denied') throw 'Permission denied'
           if (a.path === '/slow') await new Promise((resolve) => (window.finishSlow = resolve))

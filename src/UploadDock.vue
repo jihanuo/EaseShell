@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
+import { browseDirectory, cancelBrowse } from './browse'
 import { ArrowRight, ChevronDown, FileUp, Folder } from '@lucide/vue'
 import { tr, countLabel, message } from './i18n'
 import { type Dock, validImage, fileText } from './exchange'
@@ -33,6 +33,7 @@ const valid = computed(
 )
 let epoch = 0
 async function check(candidate: string) {
+  cancelBrowse(props)
   const ticket = ++epoch
   verified.value = ''
   error.value = ''
@@ -44,8 +45,9 @@ async function check(candidate: string) {
   }
   checking.value = true
   try {
-    const [dir, items] = await invoke<[string, Entry[]]>('browse', { id: m.h.id, path: candidate })
-    if (ticket !== epoch) return
+    const listing = await browseDirectory(props, m.h.id, candidate)
+    if (!listing || ticket !== epoch) return
+    const [dir, items] = listing
     entries.value = items
     verified.value = dir
     path.value = dir
@@ -56,6 +58,7 @@ async function check(candidate: string) {
   }
 }
 function edit() {
+  cancelBrowse(props)
   ++epoch
   checking.value = false
   verified.value = ''
@@ -89,6 +92,7 @@ onMounted(() => {
   })
 })
 onBeforeUnmount(() => {
+  cancelBrowse(props)
   ++epoch
   window.removeEventListener('keydown', escape, true)
 })

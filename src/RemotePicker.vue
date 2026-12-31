@@ -20,6 +20,7 @@ import {
   CornerDownLeft,
 } from '@lucide/vue'
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { browseDirectory, cancelBrowse } from './browse'
 import { tr, message, countLabel } from './i18n'
 import { type Entry, type Host, endpoint, join, format } from './workspace'
 import { fileText } from './exchange'
@@ -66,6 +67,7 @@ let ticket = 0
 let token = ''
 let relative = props.path && !props.path.startsWith('/') ? props.path : ''
 function stop() {
+  cancelBrowse(props)
   ++ticket
   loading.value = false
   if (token) {
@@ -92,8 +94,9 @@ async function browse(candidate: string, select = '') {
   loading.value = true
   path.value = candidate
   try {
-    const [p, items] = await invoke<[string, Entry[]]>('browse', { id: props.host.id, path: candidate })
-    if (seq !== ticket) return
+    const listing = await browseDirectory(props, props.host.id, candidate)
+    if (!listing || seq !== ticket) return
+    const [p, items] = listing
     if (relative) {
       const rel = relative
       relative = ''

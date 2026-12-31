@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import FileMenu from './FileMenu.vue'
 import FileWindow from './FileWindow.vue'
+import { browseDirectory, cancelBrowse } from './browse'
 import { fileStats, nextFileIndex, sortEntries, type RowWindow } from './fileRows'
 import type { PhonePage, PhoneTarget, PhoneSession } from './phone'
 import { inputHeight } from './phone'
@@ -500,6 +501,7 @@ function singlePane() {
   if (!f) return
   syncEpoch++
   if (side.value === 1 && f.right) [f.h, f.right] = [f.right, f.h]
+  if (f.right) cancelBrowse(f.right)
   f.pair = undefined
   f.dual = false
   f.side = 0
@@ -582,9 +584,9 @@ async function syncFolder(view: View, path: string, term?: Tab, sourcePath = pat
     offline.has(view.id) ||
     (term && (term !== splitTerm.value || term.ended || term.cwd !== path))
   try {
-    const [p, items] = await invoke<[string, Entry[]]>('browse', { id: view.id, path })
-    if (stale()) return
-    setDirectory(view, p, items)
+    const listing = await browseDirectory(view, view.id, path)
+    if (!listing || stale()) return
+    setDirectory(view, ...listing)
   } catch {
     if (!stale()) tell('目录不可用，已保留当前目录')
   }
@@ -608,6 +610,7 @@ async function checkConnection(h: Host) {
       if (t.h.id === h.id && t.id.startsWith('f')) {
         t.follow = false
         for (const view of views(t)) {
+          cancelBrowse(view)
           view.request++
           view.error = 'SSH 连接已断开'
           view.entries = []
@@ -2681,7 +2684,8 @@ async function closeTabs(h: Host, id?: string) {
     tell('请等待任务结束或取消传输')
     return
   }
-  const remaining = tabs.value.filter((t) => (id ? t.id !== id : t.h.id !== h.id))
+  const closing = (t: Tab) => (id ? t.id === id : t.h.id === h.id)
+  const remaining = tabs.value.filter((t) => !closing(t))
   const index = tabs.value.findIndex((t) => t.id === active.value)
   if (connected(h) && !remaining.some((t) => !t.pending && t.h.id === h.id)) {
     busy.value = true
@@ -2697,6 +2701,9 @@ async function closeTabs(h: Host, id?: string) {
     } finally {
       busy.value = false
     }
+  }
+  for (const tab of tabs.value) {
+    if (closing(tab)) views(tab).forEach(cancelBrowse)
   }
   const neighbor = twin.value
   for (const t of remaining) {
@@ -2715,6 +2722,7 @@ async function closeTabs(h: Host, id?: string) {
   tabs.value = remaining
 }
 function setDirectory(h: View, p: string, items: Entry[], via?: 'past' | 'future') {
+  cancelBrowse(h)
   h.request++
   h.error = ''
   h.loading = false
@@ -2757,9 +2765,9 @@ async function load(h: View, path: string, via?: 'past' | 'future') {
   h.loading = true
   h.error = ''
   try {
-    const [p, items] = await invoke<[string, Entry[]]>('browse', { id: h.id, path })
-    if (n !== h.request) return
-    setDirectory(h, p, items, via)
+    const listing = await browseDirectory(h, h.id, path)
+    if (!listing || n !== h.request) return
+    setDirectory(h, ...listing, via)
     return h.request
   } catch (e) {
     if (n === h.request) {
@@ -3532,7 +3540,11 @@ async function jump(h: Host, path: string) {
   if (!path.startsWith('/') || /[\r\n\0]/.test(path)) throw new Error('请使用单行远程绝对路径')
   const origin = active.value
   const initial = host.value
-  const request = initial.request
+  // Supersede a slow listing before looking up the new path. Otherwise a
+  // late directory response can invalidate the user's newer path request.
+  cancelBrowse(initial)
+  initial.loading = false
+  const request = ++initial.request
   const stale = () =>
     host.value !== initial ||
     host.value.id !== h.id ||
@@ -3540,8 +3552,9 @@ async function jump(h: Host, path: string) {
     host.value.request !== request
   const [dir, name] = await invoke<[string, string]>('resolve_remote', { id: h.id, path })
   if (stale()) return
-  const [p, items] = await invoke<[string, Entry[]]>('browse', { id: h.id, path: dir })
-  if (stale()) return
+  const listing = await browseDirectory(initial, h.id, dir)
+  if (!listing || stale()) return
+  const [p, items] = listing
   if (name && !items.some((e) => e.name === name)) throw new Error('未找到目标，已保留当前目录')
   const page = tabs.value.find((t) => t.h.id === h.id && t.id.startsWith('f'))
   if (!page) {

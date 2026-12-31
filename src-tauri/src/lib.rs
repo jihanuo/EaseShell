@@ -1,3 +1,4 @@
+mod browse;
 #[cfg(windows)]
 mod desktop;
 #[cfg(target_os = "android")]
@@ -45,6 +46,7 @@ struct App {
     instance_lock: Mutex<Option<std::fs::File>>,
     launching: tokio::sync::Mutex<()>,
     initial_host: Mutex<Option<String>>,
+    listings: browse::Listings,
     searches: Mutex<HashMap<String, (String, Arc<AtomicBool>)>>,
     temporary: Mutex<HashMap<String, Host>>,
     remote: Mutex<Option<exchange::LocalReference>>,
@@ -498,16 +500,6 @@ async fn search_remote(
     result
 }
 #[tauri::command]
-async fn browse(state: State<'_, App>, id: String, path: String) -> R<(String, Vec<Entry>)> {
-    let a = state.get(&id)?;
-    let s = a.ssh.sftp().await.map_err(err)?;
-    let p = s.canonicalize(path).await.map_err(err)?;
-    let entries = ease_core::list(&s, &p).await.map_err(err)?;
-    let _ = s.close().await;
-    Ok((p, entries))
-}
-
-#[tauri::command]
 fn editor_dirty(state: State<App>, dirty: bool) {
     state.unsaved.store(dirty, Ordering::SeqCst);
 }
@@ -924,7 +916,8 @@ pub fn run() {
             resolve_remote,
             search_remote,
             stop_search,
-            browse,
+            browse::browse,
+            browse::stop_browse,
             mkdir,
             change_files,
             files::choose,

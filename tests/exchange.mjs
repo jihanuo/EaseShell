@@ -55,6 +55,21 @@ try {
   await focus()
   await report('file://localhost/work')
   await page.waitForTimeout(80)
+  await page.evaluate(() => (window.deferBrowse = true))
+  await press('Control+Shift+v')
+  await page.waitForFunction(() => !!window.continueBrowse)
+  const check = await page.evaluate(() => window.listings.at(-1))
+  assert.ok(check.token && check.path === '/work')
+  await press('Escape')
+  await bar.waitFor({ state: 'hidden' })
+  assert.deepEqual(await page.evaluate(() => window.stoppedListings), [check.token])
+  await page.evaluate(() => {
+    window.deferBrowse = false
+    window.continueBrowse()
+    window.continueBrowse = undefined
+  })
+  await focus()
+  assert.equal((await requests()).length, 0)
   await press('Control+Shift+v')
   await bar.getByRole('button', { name: '上传', exact: true }).waitFor()
   await page.waitForFunction(() => document.querySelector('.upload-dock input')?.value === '/work')
@@ -120,6 +135,8 @@ try {
   await page.evaluate(() => (window.deferBrowse = true))
   await press('Control+v')
   await page.waitForFunction(() => !!window.continueBrowse)
+  // The transfer's own conflict check is independent of UI directory reads.
+  assert.equal(await page.evaluate(() => window.listings.at(-1).token), undefined)
   await press('Escape')
   await page.evaluate(() => {
     window.deferBrowse = false

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
+import { browseDirectory, cancelBrowse } from '../browse'
 import { ArrowUp, ChevronRight, CornerDownLeft, Folder, House, Search } from '@lucide/vue'
 import { tr, language, countLabel } from '../i18n'
-import { join, type Entry } from '../workspace'
+import { join } from '../workspace'
 import { remotePath, type SyncHost } from './review'
 const props = defineProps<{ host: SyncHost; initial: string }>()
 const emit = defineEmits<{ choose: [path: string]; cancel: [] }>()
@@ -29,6 +29,7 @@ watch(filter, () => (page.value = 0))
 watch([filter, page, current], () => list.value?.scrollTo(0, 0), { flush: 'post' })
 let request = 0
 function invalidate() {
+  cancelBrowse(props)
   request++
   loading.value = false
   error.value = ''
@@ -43,11 +44,9 @@ async function browse(candidate: string) {
   path.value = candidate
   loading.value = true
   try {
-    const [resolved, entries] = await invoke<[string, Entry[]]>('browse', {
-      id: props.host.id,
-      path: candidate,
-    })
-    if (token !== request) return
+    const listing = await browseDirectory(props, props.host.id, candidate)
+    if (!listing || token !== request) return
+    const [resolved, entries] = listing
     if (!remotePath(resolved)) throw Error('Invalid path')
     current.value = path.value = resolved
     folders.value = entries

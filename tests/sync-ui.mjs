@@ -77,6 +77,12 @@ await desktop(
     await page.waitForFunction(() => !!window.finishSlow)
     await click('主目录', box)
     await box.locator('.dirs button').first().waitFor()
+    assert.equal(
+      await page.evaluate(() =>
+        window.stoppedListings.includes(window.listings.find((a) => a.path === '/slow').token),
+      ),
+      true,
+    )
     await page.evaluate(() => window.finishSlow())
     assert.equal(await enterPath.inputValue(), '/home/demo')
     await shot('folders')

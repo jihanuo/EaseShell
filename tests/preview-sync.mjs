@@ -2,7 +2,7 @@
 // temporary SSH listeners created by loopback.py, without replacing the user's clipboard.
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
-import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises'
+import { mkdir, writeFile, readFile, readdir, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const base = process.env.EASE_TMP
@@ -86,6 +86,34 @@ try {
   await press('Backspace')
   await page.locator('[data-file="build"]').waitFor()
   console.log('1,001 files received over SSH, windowed list, End, filter, ArrowDown and parent passed')
+  step = 'leave a slow directory'
+  const waitForMarker = async (name) => {
+    for (let i = 0; i < 400; i++) {
+      try {
+        return await readFile(join(base, name), 'utf8')
+      } catch (e) {
+        if (e.code !== 'ENOENT') throw e
+        await new Promise((resolve) => setTimeout(resolve, 25))
+      }
+    }
+    throw new Error('Missing server event: ' + name)
+  }
+  await writeFile(join(base, 'hold-listing'), '')
+  await page.locator('[data-file="many"]').dblclick()
+  await waitForMarker('listing-in-flight')
+  const root = page.locator('.ks-crumb-trail button').first()
+  await root.click()
+  await page.locator('.ks-empty').waitFor({ state: 'hidden' })
+  await page.locator('[data-file="build"]').dblclick()
+  await page.locator('[data-file="selected.txt"]').waitFor()
+  await unlink(join(base, 'hold-listing'))
+  await writeFile(join(base, 'resume-listing'), '')
+  const listed = Number(await waitForMarker('listing-count'))
+  assert.ok(listed >= 0 && listed <= 128, 'Old READDIR kept enumerating files: ' + listed)
+  assert.ok(await page.locator('[data-file="selected.txt"]').isVisible())
+  await root.click()
+  await page.locator('[data-file="build"]').waitFor()
+  console.log('Switched folders while the server was waiting. Old channel released after', listed, 'entries')
   step = 'open sync'
   await page.locator('[data-file="build"]').click({ button: 'right' })
   await page.getByRole('menuitem', { name: '同步文件夹…', exact: true }).click()

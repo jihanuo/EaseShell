@@ -24,6 +24,27 @@ async def main():
     batch_requests = {'lstat': 0, 'open': 0}
 
     class TestFiles(asyncssh.SFTPServer):
+        async def scandir(self, path):
+            # Hold the first READDIR on this channel until the UI has already
+            # reached a different directory. Other channels must stay usable.
+            gated = path == b'/many' and (Path(tmp) / 'hold-listing').is_file()
+            count = 0
+            try:
+                if gated:
+                    (Path(tmp) / 'listing-in-flight').touch()
+                    for _ in range(750):
+                        if (Path(tmp) / 'resume-listing').is_file():
+                            break
+                        await asyncio.sleep(.02)
+                async for entry in super().scandir(path):
+                    count += 1
+                    yield entry
+            finally:
+                if gated:
+                    marker = Path(tmp) / 'listing-count.tmp'
+                    marker.write_text(str(count), encoding='ascii')
+                    marker.rename(Path(tmp) / 'listing-count')
+
         def open(self, path, pflags, attrs):
             if path.startswith(b'/batch/item-'):
                 batch_requests['open'] += 1
