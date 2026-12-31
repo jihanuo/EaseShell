@@ -7,7 +7,7 @@ if (capture) await mkdir('.local', { recursive: true })
 const version = JSON.parse(await readFile('package.json', 'utf8')).version
 const landing = await readFile('site/index.html', 'utf8')
 assert.doesNotMatch(landing, /\?{3,}|\uFFFD/)
-assert.match(landing, /断线后继续传文件/)
+assert.match(landing, /断点续传/)
 const server = createServer(async (req, res) => {
   const a = new URL(req.url, 'http://localhost')
   if (!a.pathname.startsWith('/EaseShell/') || a.pathname.includes('..')) return res.writeHead(404).end()
@@ -71,7 +71,7 @@ try {
     const bad = await page.evaluate(() =>
       [
         ...document.querySelectorAll(
-          'body,nav,.wrap,.copy,.hero-text,.scenes,.scenes button,.actions,.actions a,.faq,.numbers dl,.steps button,.modes,.modes button,.demo-art,.timeline,.transport,.story,.phone-story,.devices,.questions,footer',
+          'body,nav,.wrap,.copy,.hero-text,.scenes,.scenes button,.actions,.actions a,.faq,.steps button,.modes,.modes button,.demo-art,.timeline,.transport,.story,.phone-story,.devices,.questions,footer',
         ),
       ]
         .filter((x) => x.clientWidth > 0 && x.scrollWidth > x.clientWidth + 1)

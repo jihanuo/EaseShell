@@ -33,77 +33,77 @@ const fileName = (name, ext = 'png') =>
   'images/' + name + '-' + (english ? 'en' : 'zh') + '.' + ext + revision
 const scenes = {
   workspace: [
-    ['终端与文件分屏', '左侧运行命令，右侧浏览文件。终端报告目录时，文件栏可以跟着切换。'],
+    ['终端与文件分屏', '在终端切换目录时，文件栏可以自动跟随。需远程 Shell 支持。'],
     [
       'Terminal and SFTP side by side',
-      'Run commands on the left and browse files on the right. Follow the current folder when the shell reports it.',
+      'The file browser can follow directory changes reported by your shell.',
     ],
   ],
   paste: [
-    ['确认粘贴上传的目录', '在终端粘贴文件，确认主机和目录后上传。原来写到一半的命令还在。'],
+    ['确认粘贴上传的目录', '复制本地文件，粘贴到终端，确认目标目录后上传。'],
     [
       'Confirm a pasted upload',
-      'Paste a file into the terminal and check the destination. Your unfinished command stays on the line.',
+      'Paste a copied file into the terminal and confirm the upload folder.',
     ],
   ],
   files: [
-    ['双栏文件管理', '并排打开两个远程目录，选中文件就能跨栏复制或移动。常用的目录组合可以收藏。'],
+    ['双栏文件管理', '在两个远程目录之间复制或移动文件。'],
     [
       'Two remote folders',
-      'Compare folders or copy files between panes. Save frequently used pairs for your next session.',
+      'Copy or move files between two remote folders.',
     ],
   ],
   editor: [
-    ['远程文件查找与替换', '双击远程文本文件就能改。搜索替换、选择编码，保存前检查远端有没有新变化。'],
+    ['远程文件查找与替换', '直接编辑远程文本文件，支持查找替换和切换编码。'],
     [
       'Search and replace in a remote file',
-      'Double-click a text file to edit it. Search, replace and choose an encoding. EaseShell checks for changes before saving.',
+      'Edit remote text files, find and replace text, or change the encoding.',
     ],
   ],
   connect: [
-    ['选择主机认证方式', '粘贴 SSH 地址，选择密码、私钥或 SSH Agent。偶尔用一次的主机，也可以临时连接。'],
+    ['选择主机认证方式', '粘贴 SSH 地址，用密码、私钥或 SSH Agent 登录。'],
     [
       'Host authentication',
-      'Paste an SSH address. Use a password, private key or SSH agent. Connect just once without saving a host.',
+      'Paste an SSH address and sign in with a password, private key or SSH agent.',
     ],
   ],
   settings: [
     [
       '终端主题和光标预览',
-      '输入“光标”或 cursor 就能找到选项。切换终端配色、字号与行高，已连接的会话会立即更新。',
+      '调整终端配色、字号和行距，当前会话立即生效。',
     ],
     [
       'Terminal appearance and cursor preview',
-      'Search settings in English or Chinese. Change the palette, font size or line spacing and see the result in open sessions.',
+      'Change colors, font size and line spacing in open sessions.',
     ],
   ],
   mobileSettings: [
-    ['手机终端设置', '想更快输入路径，可以把斜杠和常用符号放到扩展键盘最前面。'],
+    ['手机终端设置', '按输入习惯调整扩展键的顺序。'],
     [
       'Mobile terminal preferences',
-      'Put the slash and other symbols first on the extra key row to type paths faster.',
+      'Reorder the extra keys above the keyboard.',
     ],
   ],
   hosts: [
-    ['手机主机列表', '点主机名进入终端，点旁边的文件夹直接浏览文件。'],
-    ['Mobile host list', 'Tap a host for the terminal or the folder icon to go straight to files.'],
+    ['手机主机列表', '点主机名打开终端，点文件夹图标浏览文件。'],
+    ['Mobile host list', 'Tap a host to open a terminal or its folder icon to browse files.'],
   ],
   terminal: [
-    ['手机终端与扩展键', '键盘上方保留 Esc、Tab、Ctrl 和方向键。横向滑动可查看更多按键。'],
+    ['手机终端与扩展键', '左右滑动键盘上方的按键栏，使用 Esc、Tab 和方向键。'],
     [
       'Mobile terminal with extra keys',
-      'Esc, Tab, Ctrl and arrows sit above the keyboard. Swipe the key row for more.',
+      'Swipe the extra key row for Esc, Tab and arrow keys.',
     ],
   ],
   mobileFiles: [
-    ['单栏文件与底部操作区', '轻点进入文件夹，长按多选，下拉刷新。'],
-    ['Mobile file list', 'Tap to open a folder, hold to select multiple files and pull down to refresh.'],
+    ['单栏文件与底部操作区', '长按多选文件，下拉刷新目录。'],
+    ['Mobile file list', 'Touch and hold to select files. Pull down to refresh.'],
   ],
   sheet: [
-    ['文件操作面板', '轻点文件，从下方选择编辑、保存到设备或复制路径。下滑收起菜单。'],
+    ['文件操作面板', '点文件可编辑、保存到手机或复制路径。'],
     [
       'Mobile file actions',
-      'Tap a file to edit it, save it to the device or copy its path. Swipe the menu down to close it.',
+      'Tap a file to edit it, save it locally or copy its path.',
     ],
   ],
 }
