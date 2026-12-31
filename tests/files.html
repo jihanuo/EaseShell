@@ -57,21 +57,30 @@
       switch (cmd) {
         case 'sync_pick':
           return ['test-root', '/local']
+        case 'sync_release':
+          ;(window.syncReleased ??= []).push(a)
+          return
         case 'sync_scan':
           window.syncEnds = a.ends
+          window.syncArgs = a
+          if (window.deferSync) await new Promise((r) => (window.finishScan = r))
+          if (window.syncFailure) throw window.syncFailure
           return [
             'sync-id',
-            ['create', 'replace', 'keep'].map((action, index) => ({
-              index,
-              action,
-              size: '12',
-              path: action,
-            })),
+            window.syncRows ||
+              ['create', 'replace', 'keep'].map((action, index) => ({
+                index,
+                action,
+                size: '12',
+                path: action,
+              })),
           ]
         case 'sync_apply':
           window.syncSelection = a.selected
-          return []
+          if (window.deferApply) await new Promise((r) => (window.finishApply = r))
+          return window.syncIssues || []
         case 'sync_control':
+          ;(window.syncActions ??= []).push(a.action)
           return ''
         case 'release_info':
           if (a.action === 'mode') return window.installMode || 'installed'

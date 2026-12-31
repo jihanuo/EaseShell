@@ -874,6 +874,8 @@ pub fn run() {
             #[cfg(desktop)]
             folder_sync::sync_pick,
             #[cfg(desktop)]
+            folder_sync::sync_release,
+            #[cfg(desktop)]
             folder_sync::sync_scan,
             #[cfg(desktop)]
             folder_sync::sync_apply,

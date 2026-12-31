@@ -1,5 +1,50 @@
 import { shortcut, confirmPaste, preview, decodeFrame, inputQueue, touchInput } from '../src/terminal.ts'
 import test from 'node:test'
+import { Selection, counts, matches, remotePath, restoreTasks, overlaps } from '../src/sync/review.ts'
+test('sync review handles 100k entries, bulk filters and reversible selection', () => {
+  const actions = ['create', 'update', 'keep', 'conflict', 'blocked', 'replace', 'mkdir', 'unknown']
+  const rows = Array.from({ length: 100000 }, (_, index) => ({
+    index,
+    action: actions[index % 8],
+    size: index % 8 === 6 ? '0' : '1024',
+    path: 'folder/' + index + '.txt',
+  }))
+  const selection = Selection.defaults(rows)
+  assert.equal(selection.ids.size, 37500)
+  assert.equal(selection.bytes, 25600000)
+  assert.equal(selection.replacements, 12500)
+  assert.equal(counts(rows).get('keep'), 12500)
+  assert.equal(matches(rows, '', 'FOLDER/99999').length, 1)
+  assert.equal(matches(rows, '', '', selection.ids).length, 37500)
+  for (const r of rows) selection.set(r, true)
+  assert.equal(selection.ids.size, 62500)
+  assert.equal(selection.bytes, 51200000)
+  assert.equal(selection.replacements, 37500)
+  for (const r of rows) selection.set(r, false)
+  assert.equal(selection.replacements, 0)
+  assert.equal(selection.bytes, 0)
+  assert.equal(selection.ids.size, 0)
+})
+test('sync endpoints reject overlapping folders and restored grants', () => {
+  for (const v of ['../x', '//share', '/home/../home', '/x\ny']) assert.equal(remotePath(v), false)
+  assert.ok(remotePath('/home/工作 区'))
+  const root = (path) => ({ id: 'host', path })
+  for (const p of ['/', '/tmp', '/tmp//sub', '/tmp/./sub/child/', '/tmp/sub'])
+    assert.ok(overlaps([root('/tmp/sub'), root(p)]))
+  assert.ok(!overlaps([root('/tmp'), root('/tmp2')]))
+  assert.ok(!overlaps([root('/tmp'), { id: 'other', path: '/tmp' }]))
+  const [restored] = restoreTasks(
+    JSON.stringify([
+      {},
+      null,
+      { ends: [root('/tmp'), { id: '', path: 'expired', label: 'Downloads' }], exclude: '' },
+    ]),
+  )
+  assert.equal(restored.ends[1].path, '')
+  assert.equal(restored.ends[1].label, 'Downloads')
+  assert.equal(restored.strict, true)
+  assert.deepEqual(restoreTasks('{invalid'), [])
+})
 import {
   compareLists,
   safeError,

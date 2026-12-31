@@ -15,7 +15,7 @@
     "tauri": "tauri",
     "check": "prettier --check src tests/workspace.test.mjs tests/terminal.mjs tests/terminal.html tests/files.mjs tests/layout.mjs tests/editor.mjs tests/profiles.mjs tests/transfer.mjs tests/workbench.mjs tests/files.html tests/desktop-fixture.mjs tests/exchange.mjs tests/desktop-actions.mjs tests/productivity.mjs tests/phone.mjs tests/settings.mjs && node --experimental-strip-types --test tests/workspace.test.mjs",
     "format": "prettier --write src tests/workspace.test.mjs tests/terminal.mjs tests/terminal.html tests/files.mjs tests/layout.mjs tests/editor.mjs tests/profiles.mjs tests/transfer.mjs tests/workbench.mjs tests/files.html tests/desktop-fixture.mjs tests/exchange.mjs tests/desktop-actions.mjs tests/productivity.mjs tests/phone.mjs tests/settings.mjs",
-    "test:files": "node tests/files.mjs",
+    "test:files": "node tests/files.mjs && node tests/sync-ui.mjs",
     "test:terminal": "node tests/terminal.mjs"
   },
   "dependencies": {

@@ -31,7 +31,7 @@ import {
 import type { TermAPI, TermAction, Integration } from './terminalTools'
 import CommandPalette, { type WorkspaceCommand } from './CommandPalette.vue'
 import RemoteEditor from './RemoteEditor.vue'
-import SyncDialog from './sync/FolderSync.vue'
+import type { SyncStart } from './sync/review'
 import HostForm from './HostForm.vue'
 import ImportHosts from './ImportHosts.vue'
 import { desktopGuard } from './desktopGuard'
@@ -148,6 +148,7 @@ import {
   preferenceWriter,
 } from './settings'
 const Preferences = defineAsyncComponent(() => import('./Preferences.vue'))
+const SyncDialog = defineAsyncComponent(() => import('./sync/FolderSync.vue'))
 import { tr, message, countLabel, language, uiSize, terminalSize } from './i18n'
 import { available as nextRelease } from './updates'
 import WindowControls from './WindowControls.vue'
@@ -1095,31 +1096,42 @@ const difference = computed(() => {
     return
   return c.diff
 })
-const folderSync = ref<InstanceType<typeof SyncDialog>>()
+const syncStart = ref<SyncStart>()
+const syncVisible = ref(false)
 const syncHosts = computed(() =>
   Array.from(
     new Map(
-      tabs.value
-        .filter((t) => !t.pending && !t.ended && !offline.has(t.h.id))
-        .map((t) => [t.h.id, { id: t.h.id, name: t.h.name }]),
+      tabs.value.filter((t) => !t.pending && !t.ended && !offline.has(t.h.id)).map((t) => [t.h.id, t.h]),
     ).values(),
-  ),
+  ).map((h) => ({
+    id: h.id,
+    name: h.name,
+    address: endpoint(h),
+    paths: optionsFor(h),
+    generation: generations.get(h.id),
+  })),
 )
 function openSync(path: string) {
   if (!path) return
   const peer = other.value
-  folderSync.value?.open(
-    { id: host.value.id, path },
-    peer?.path ? { id: peer.id, path: peer.path } : undefined,
-  )
+  syncStart.value = {
+    from: { id: host.value.id, path },
+    to: peer?.path && peer.path !== path ? { id: peer.id, path: peer.path } : undefined,
+  }
 }
 function syncTasks() {
   closeModal()
-  setTimeout(() => folderSync.value?.openTasks(), 150)
+  const h = current.value?.h
+  syncStart.value =
+    h && !offline.has(h.id) && !current.value?.pending && !current.value?.ended
+      ? { from: { id: h.id, path: fileTab.value ? host.value.path : current.value?.transferDir || '' } }
+      : {}
 }
-function reloadSync() {
+function reloadSync(id: string) {
+  if (!id) return
   for (const tab of tabs.value)
-    if (tab.id.startsWith('f')) for (const v of views(tab)) if (v.path && !v.loading) void load(v, v.path)
+    if (tab.id.startsWith('f') && tab.h.id === id)
+      for (const v of views(tab)) if (v.path && !v.loading) void load(v, v.path)
 }
 function compare() {
   const f = fileTab.value
@@ -1474,6 +1486,7 @@ function optionsFor(h: Host) {
 }
 function idleForTransfer() {
   return (
+    !syncVisible.value &&
     !palette.value &&
     !importing.value &&
     !editor.value &&
@@ -4976,7 +4989,14 @@ onBeforeUnmount(() => {
       @pick="downloadPick"
       @close="closePicker"
     />
-    <SyncDialog v-if="!android" ref="folderSync" :hosts="syncHosts" @refresh="reloadSync" />
+    <SyncDialog
+      v-if="!android && syncStart"
+      :request="syncStart"
+      :hosts="syncHosts"
+      @visible="syncVisible = $event"
+      @close="syncStart = undefined"
+      @refresh="reloadSync"
+    />
     <RemoteEditor
       v-if="editor"
       :id="editor.view.id"

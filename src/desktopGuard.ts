@@ -61,7 +61,7 @@ export function desktopGuard() {
       }
       popup.append(b)
     }
-    ;(field.closest('[role=dialog]') || document.body).append(popup)
+    ;(field.closest('dialog,[role=dialog]') || document.body).append(popup)
     popup.showPopover()
     const rect = field.getBoundingClientRect()
     popup.style.left =

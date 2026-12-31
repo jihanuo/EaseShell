@@ -49,6 +49,23 @@ impl ManagerState {
         *self.status.lock().unwrap() = String::new();
         Ok(Guard(self))
     }
+    fn take_plan(&self, id: &str) -> R<Option<Arc<Plan>>> {
+        let mut slot = self.plan.lock().map_err(err)?;
+        Ok(slot.take_if(|p| p.id == id))
+    }
+    fn release(&self, plan: &str, roots: &[String]) -> R<()> {
+        // A late dismissal must never discard a newer comparison.
+        if !plan.is_empty() {
+            self.take_plan(plan)?;
+        }
+        if !roots.is_empty() {
+            let mut grants = self.roots.lock().map_err(err)?;
+            for id in roots {
+                grants.remove(id);
+            }
+        }
+        Ok(())
+    }
     fn db(&self) -> R<Connection> {
         let c = Connection::open(self.dir.join("sync.sqlite3")).map_err(err)?;
         c.busy_timeout(Duration::from_secs(3)).map_err(err)?;
@@ -76,6 +93,10 @@ impl ManagerState {
             Some(a.generation),
         ))
     }
+}
+#[tauri::command]
+pub fn sync_release(m: State<ManagerState>, plan: String, roots: Vec<String>) -> R<()> {
+    m.release(&plan, &roots)
 }
 #[tauri::command]
 pub async fn sync_pick(m: State<'_, ManagerState>) -> R<Option<(String, String)>> {
@@ -310,13 +331,7 @@ pub async fn sync_apply(
         .open(m.dir.join("sync.lock"))
         .map_err(err)?;
     lock.try_lock().map_err(err)?;
-    let p = m
-        .plan
-        .lock()
-        .map_err(err)?
-        .take()
-        .filter(|p| p.id == id)
-        .ok_or("Expired")?;
+    let p = m.take_plan(&id)?.ok_or("Expired")?;
     let mut locks = Locks(vec![]);
     for (spec, g) in p.ends.iter().zip(p.gens) {
         if let Some(g) = g {
@@ -411,4 +426,40 @@ pub async fn sync_apply(
         }
     }
     Ok(errors)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn late_release_only_forgets_the_matching_preview_and_grants() {
+        let state = ManagerState::default();
+        *state.plan.lock().unwrap() = Some(Arc::new(Plan {
+            id: "new".into(),
+            ends: std::array::from_fn(|_| Spec {
+                id: String::new(),
+                path: String::new(),
+            }),
+            gens: [None; 2],
+            paths: Default::default(),
+            scope: String::new(),
+            items: vec![],
+        }));
+        for id in ["used", "active"] {
+            state
+                .roots
+                .lock()
+                .unwrap()
+                .insert(id.into(), PathBuf::from(id));
+        }
+        state.release("old", &["used".into()]).unwrap();
+        assert!(state.take_plan("other").unwrap().is_none());
+        assert!(state.plan.lock().unwrap().is_some());
+        assert_eq!(state.roots.lock().unwrap().len(), 1);
+        assert!(state.roots.lock().unwrap().contains_key("active"));
+        state.release("new", &["active".into()]).unwrap();
+        assert!(state.plan.lock().unwrap().is_none());
+        assert!(state.roots.lock().unwrap().is_empty());
+    }
 }
