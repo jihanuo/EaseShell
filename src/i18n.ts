@@ -302,6 +302,7 @@ const english = {
   当前目录属性: 'Folder properties',
   收藏此目录: 'Bookmark this folder',
   比较当前目录: 'Compare directories',
+  '同步文件夹…': 'Sync folders…',
   '上传…': 'Upload…',
   新建: 'New',
   更多: 'More',

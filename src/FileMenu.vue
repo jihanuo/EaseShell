@@ -97,6 +97,7 @@ const rows = computed(() => {
     details: [one ? '文件属性' : '当前目录属性', Info],
     bookmark: ['收藏此目录', Star],
     compare: ['比较当前目录', ArrowRightLeft],
+    syncFolder: ['同步文件夹…', ArrowRightLeft],
     search: ['搜索子目录', Search],
     path: ['转到路径…', Link, mod + 'L'],
   } as const
@@ -126,6 +127,7 @@ const rows = computed(() => {
   const fileCopy = props.caps.copyRemoteWithinSession
   const secondary: Action[] = []
   const first: Row[] = []
+  if (props.caps.platform !== 'android' && (!props.items.length || (one && one.dir))) first.push(item('syncFolder'))
   if (!props.items.length) {
     if (props.caps.pasteLocalFiles) first.push(item('paste'))
     first.push(

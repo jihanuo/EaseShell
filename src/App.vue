@@ -31,6 +31,7 @@ import {
 import type { TermAPI, TermAction, Integration } from './terminalTools'
 import CommandPalette, { type WorkspaceCommand } from './CommandPalette.vue'
 import RemoteEditor from './RemoteEditor.vue'
+import SyncDialog from './sync/FolderSync.vue'
 import HostForm from './HostForm.vue'
 import ImportHosts from './ImportHosts.vue'
 import { desktopGuard } from './desktopGuard'
@@ -1103,6 +1104,28 @@ const difference = computed(() => {
     return
   return c.diff
 })
+const folderSync = ref<InstanceType<typeof SyncDialog>>()
+const syncHosts = computed(() =>
+  Array.from(
+    new Map(
+      tabs.value
+        .filter((t) => !t.pending && !t.ended && !offline.has(t.h.id))
+        .map((t) => [t.h.id, { id: t.h.id, name: t.h.name }]),
+    ).values(),
+  ),
+)
+function openSync(path: string) {
+  if (!path) return
+  const peer = other.value
+  folderSync.value?.open(
+    { id: host.value.id, path },
+    peer?.path ? { id: peer.id, path: peer.path } : undefined,
+  )
+}
+function reloadSync() {
+  for (const tab of tabs.value)
+    if (tab.id.startsWith('f')) for (const v of views(tab)) if (v.path && !v.loading) void load(v, v.path)
+}
 function compare() {
   const f = fileTab.value
   if (!f?.dual || !f.right || views(f).some((v) => !v.path || v.error || v.loading))
@@ -1745,6 +1768,7 @@ const menuItems = computed(() => [
   ...(selected.value.length ? [{ label: '下载到…', icon: ArrowDownToLine, action: 'download' }] : []),
   ...(selected.value.length ? [{ label: '复制远程路径', icon: Copy, action: 'copy' }] : []),
   { label: '上传文件…', icon: ArrowUpFromLine, action: 'upload' },
+  ...(!android.value ? [{ label: '同步文件夹…', icon: ArrowRightLeft, action: 'syncFolder' }] : []),
   ...(caps.value.pasteLocalFiles ? [{ label: '粘贴', icon: Copy, action: 'paste' }] : []),
   ...(selected.value.length && caps.value.copyDownloadedFiles
     ? [{ label: '下载后复制…', icon: ClipboardPaste, action: 'after' }]
@@ -1891,6 +1915,8 @@ const commands = computed<WorkspaceCommand[]>(() => {
     })
   }
   if (fileTab.value && host.value.path) {
+    if (!android.value)
+      actions.push({ title: tr('同步文件夹…'), icon: ArrowRightLeft, run: () => openSync(host.value.path) })
     if (!temporary(host.value))
       actions.push({ title: tr('收藏当前目录'), icon: Star, run: () => savePlace(host.value.path) })
     if (dual.value) {
@@ -2027,6 +2053,7 @@ function openSettings() {
   else settingsOpen.value = true
 }
 function workspaceKeys(e: KeyboardEvent) {
+  if (document.querySelector('dialog[open]')) return
   if (e.key === 'Escape' && readingPaste && !e.isComposing) {
     ++intakeKey
     e.preventDefault()
@@ -2669,6 +2696,7 @@ function action(kind: string) {
   if (kind === 'pasteInto') return void pasteObjects(view, undefined, folder)
   if (kind === 'other') return showOther(folder)
   if (kind === 'compare') return compare()
+  if (kind === 'syncFolder') return openSync(folder)
   if (kind === 'bookmark') return savePlace(folder)
   if (kind === 'search') return searchBelow()
   if (kind === 'editor') {
@@ -4925,6 +4953,7 @@ onBeforeUnmount(() => {
       @pick="downloadPick"
       @close="closePicker"
     />
+    <SyncDialog v-if="!android" ref="folderSync" :hosts="syncHosts" @refresh="reloadSync" />
     <RemoteEditor
       v-if="editor"
       :id="editor.view.id"

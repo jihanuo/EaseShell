@@ -4,6 +4,8 @@ mod desktop;
 mod documents;
 mod exchange;
 mod files;
+#[cfg(desktop)]
+mod folder_sync;
 mod import;
 mod library;
 mod storage;
@@ -827,6 +829,8 @@ pub fn run() {
             }
             app.manage(Store::open(&file)?);
             #[cfg(desktop)]
+            app.manage(folder_sync::ManagerState::new(dir.to_path_buf()));
+            #[cfg(desktop)]
             ease_core::set_resume_directory(dir.join("transfer-parts"));
             #[cfg(desktop)]
             {
@@ -867,6 +871,14 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(desktop)]
+            folder_sync::sync_pick,
+            #[cfg(desktop)]
+            folder_sync::sync_scan,
+            #[cfg(desktop)]
+            folder_sync::sync_apply,
+            #[cfg(desktop)]
+            folder_sync::sync_control,
             updates::release_info,
             updates::release_link,
             read_document,
