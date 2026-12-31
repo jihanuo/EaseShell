@@ -99,12 +99,15 @@ await desktop(
     assert.equal(await original.inputValue(), '/home/demo/logs')
     await box.locator('summary').click()
     await box.locator('.saved .grow').first().click()
+    const originalCompare = await compareBtn.elementHandle()
     await compare()
     const query = box.getByLabel('筛选路径')
+    await query.waitFor()
+    assert.equal(await compareBtn.evaluate((el, previous) => el === previous, originalCompare), true)
+    await originalCompare.dispose()
     const filter = box.getByLabel('差异类型')
     const apply = box.locator('footer .primary')
     const confirm = box.getByRole('checkbox', { name: /确认替换/ })
-    await query.waitFor()
     const spec = await page.evaluate(() => window.syncArgs)
     assert.deepEqual(spec.ends, [
       { id: 'host', path: '/home/demo' },

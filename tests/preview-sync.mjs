@@ -150,6 +150,91 @@ try {
   console.log(
     'Hidden selection reviewed without copying. Target edits unchecked. Replacement requires fresh confirmation. Cancellation retained the original content.',
   )
+
+  // Optional retention check on the disposable WebView. These measurements
+  // describe the page's JS heap after collection, not total process memory.
+  if (process.env.EASE_SYNC_CYCLES) {
+    const cycles = Number(process.env.EASE_SYNC_CYCLES)
+    assert.ok(Number.isSafeInteger(cycles) && cycles > 0 && cycles <= 100)
+    const cdp = await ctx.newCDPSession(page)
+    await page.evaluate(() => {
+      window.closedComparisons = []
+    })
+    const sample = async (iteration, compareMs) => {
+      await page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      )
+      await cdp.send('HeapProfiler.collectGarbage')
+      const { usedSize } = await cdp.send('Runtime.getHeapUsage')
+      const { nodes, jsEventListeners } = await cdp.send('Memory.getDOMCounters')
+      console.log(JSON.stringify({ iteration, compareMs, usedSize, nodes, jsEventListeners }))
+    }
+    await sample(0)
+    const many = page.locator('[data-file="many"]')
+    async function compareMany() {
+      await many.click({ button: 'right' })
+      await page.getByRole('menuitem', { name: '同步文件夹…', exact: true }).click()
+      assert.equal(await from.inputValue(), '/many')
+      await box.getByLabel('目标', { exact: true }).selectOption({ label: 'backup' })
+      await box.getByLabel('目标目录', { exact: true }).fill('/publish')
+      await box.getByLabel('比较方式').selectOption({ label: '快速比较' })
+      const start = performance.now()
+      await click('比较差异', box)
+      await filter
+        .or(box.locator('.progress').filter({ hasNotText: '正在比较' }))
+        .first()
+        .waitFor({
+          timeout: 120000,
+        })
+      if (!(await filter.isVisible())) throw Error(await box.locator('.progress').innerText())
+      const compareMs = Math.round(performance.now() - start)
+      assert.equal(await box.locator('section label').count(), 100)
+      return compareMs
+    }
+    for (let n = 1; n <= cycles; n++) {
+      step = 'directory and comparison cycle ' + n
+      await many.dblclick()
+      await page.locator('[data-file="data-0.txt"]').waitFor()
+      await page.locator('.ks-list').focus()
+      await press('End')
+      await page.locator('[data-file="data-1000.txt"][aria-pressed=true]').waitFor()
+      await press('Backspace')
+      const compareMs = await compareMany()
+      await filter.fill('data-1000.txt')
+      await box.getByText('data-1000.txt', { exact: true }).waitFor()
+      await box.evaluate((el) => window.closedComparisons.push(new WeakRef(el)))
+      // WebView2 gives Escape to the active search input before the dialog.
+      await filter.press('Escape')
+      assert.equal(await filter.inputValue(), '')
+      await click('关闭弹窗', box)
+      await box.waitFor({ state: 'hidden' })
+      await sample(n, compareMs)
+    }
+    // Compare after a quiet interval as well as immediately after closing.
+    // Transient DOM references may survive the first collection in WebView2.
+    await page.waitForTimeout(3000)
+    await sample('idle-3s')
+    await page.waitForTimeout(7000)
+    await sample('idle-10s')
+    const retained = await page.evaluate(() => window.closedComparisons.filter((ref) => ref.deref()).length)
+    console.log('Closed comparison dialogs still retained:', retained)
+    assert.equal(retained, 0)
+    await cdp.detach()
+    assert.deepEqual((await readdir(dst)).sort(), ['remote-only.txt', 'selected.txt'])
+    assert.equal(await readFile(join(dst, 'selected.txt'), 'utf8'), 'edited on target')
+    step = 'apply and verify 1,001 remote files'
+    await compareMany()
+    await box.locator('footer .primary').click()
+    await btn('比较差异', box).waitFor({ timeout: 300000 })
+    assert.match(await box.locator('.progress').innerText(), /同步完成/)
+    assert.equal((await readdir(dst)).length, 1003)
+    for (let i = 0; i <= 1000; i++)
+      assert.equal(await readFile(join(dst, 'data-' + i + '.txt'), 'utf8'), 'test ' + i)
+    assert.equal(await readFile(join(dst, 'selected.txt'), 'utf8'), 'edited on target')
+    assert.equal(await readFile(join(dst, 'remote-only.txt'), 'utf8'), 'retained')
+    console.log('1,001 remote files verified byte-for-byte, with both target-only files retained')
+    assert.deepEqual(errors, [])
+  }
 } catch (e) {
   console.error('FAILED ' + step + ' ' + String(e).replaceAll(pass, '[fixture]').slice(0, 680))
   if (page) {

@@ -539,23 +539,26 @@ async function run(apply: boolean) {
         }}
       </p>
       <footer class="line">
-        <template v-if="busy">
-          <button v-if="busy === 'apply'" @click="control(paused ? 'resume' : 'pause')">
-            {{ paused ? t('继续', 'Resume') : t('当前文件后暂停', 'Pause after file') }}
-          </button>
-          <button @click="control('cancel')">{{ t('取消', 'Cancel') }}</button>
-        </template>
-        <template v-else>
-          <button :disabled="!valid" :class="{ primary: !rows.length }" @click="run(false)">
-            {{ t('比较差异', 'Compare') }}
-          </button>
-          <button v-if="outsideFilter" class="primary" @click="reviewSelected">
-            {{ t('查看全部已选', 'Review selection') }} · {{ selected.ids.size }}
-          </button>
-          <button v-else-if="rows.length" class="primary" :disabled="!canRun" @click="run(true)">
-            {{ t('同步所选', 'Sync selected') }} · {{ selected.ids.size }}
-          </button>
-        </template>
+        <!-- Keep the pointer target mounted across progress changes. Replacing a
+             hovered button in WebView2 can retain the entire detached dialog. -->
+        <button v-show="busy === 'apply'" @click="control(paused ? 'resume' : 'pause')">
+          {{ paused ? t('继续', 'Resume') : t('当前文件后暂停', 'Pause after file') }}
+        </button>
+        <button v-show="busy" @click="control('cancel')">{{ t('取消', 'Cancel') }}</button>
+        <button v-show="!busy" :disabled="!valid" :class="{ primary: !rows.length }" @click="run(false)">
+          {{ t('比较差异', 'Compare') }}
+        </button>
+        <button v-show="!busy && outsideFilter" :class="{ primary: outsideFilter }" @click="reviewSelected">
+          {{ t('查看全部已选', 'Review selection') }} · {{ selected.ids.size }}
+        </button>
+        <button
+          v-show="!busy && rows.length && !outsideFilter"
+          :class="{ primary: rows.length && !outsideFilter }"
+          :disabled="!canRun"
+          @click="run(true)"
+        >
+          {{ t('同步所选', 'Sync selected') }} · {{ selected.ids.size }}
+        </button>
       </footer>
     </template>
   </dialog>

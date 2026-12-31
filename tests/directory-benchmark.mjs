@@ -1,12 +1,14 @@
 // Optional renderer benchmark. Use the same Edge version and fixture on both revisions.
-// Usage: node tests/directory-benchmark.mjs [rows] [measured rounds]
+// Usage: node tests/directory-benchmark.mjs [rows] [measured rounds] [reverse|sftp]
 import assert from 'node:assert/strict'
 import { desktop } from './desktop-fixture.mjs'
 
 const count = Number(process.argv[2] || 3000)
 const rounds = Number(process.argv[3] || 5)
+const order = process.argv[4] || 'reverse'
 assert.ok(Number.isSafeInteger(count) && count >= 1 && count <= 100000)
 assert.ok(Number.isSafeInteger(rounds) && rounds >= 1 && rounds <= 30)
+assert.ok(['reverse', 'sftp'].includes(order))
 const median = (samples) => {
   const a = [...samples].sort((x, y) => x - y)
   return (a[Math.floor(a.length / 2)] + a[Math.floor((a.length - 1) / 2)]) / 2
@@ -16,24 +18,29 @@ await desktop(
   async ({ page, files, press }) => {
     page.setDefaultTimeout(60000)
     await files()
-    await page.evaluate((n) => {
-      const listing = Array.from({ length: n }, (_, i) => ({
-        name: 'log-' + (n - i) + '.txt',
-        dir: false,
-        regular: true,
-        size: 256,
-        modified: 1700000000,
-        mode: '-rw-r--r--',
-      }))
-      window.fixtureTree = {
-        get '/samples'() {
-          window.openStart = performance.now()
-          return listing
-        },
-      }
-      window.nextPaint = () =>
-        new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    }, count)
+    await page.evaluate(
+      ({ n, order }) => {
+        const listing = Array.from({ length: n }, (_, i) => ({
+          name: 'log-' + (n - i) + '.txt',
+          dir: false,
+          regular: true,
+          size: 256,
+          modified: 1700000000,
+          mode: '-rw-r--r--',
+        }))
+        // Match the Rust client's byte order for these ASCII names before timing the renderer.
+        if (order === 'sftp') listing.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+        window.fixtureTree = {
+          get '/samples'() {
+            window.openStart = performance.now()
+            return listing
+          },
+        }
+        window.nextPaint = () =>
+          new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      },
+      { n: count, order },
+    )
     const open = async (path) => {
       await press('Control+l')
       const input = page.locator('.ks-path-input input')
@@ -81,6 +88,7 @@ await desktop(
     console.log(
       JSON.stringify({
         count,
+        order,
         viewport: page.viewportSize(),
         rounds,
         warmup: 1,
