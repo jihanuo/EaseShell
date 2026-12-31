@@ -2,6 +2,56 @@ import assert from 'node:assert/strict'
 import { desktop } from './desktop-fixture.mjs'
 
 await desktop(
+  async ({ page, search, dialog, click }) => {
+    await search.fill('批处理')
+    const current = page.locator('.ks-server.current')
+    await current.getByText('ops@a.example').waitFor()
+    await search.press('ArrowUp')
+    await current.getByText('ops@b.example:2200').waitFor()
+    assert.equal(await search.evaluate((el) => el === document.activeElement), true)
+    await search.press('ArrowDown')
+    await current.getByText('ops@a.example').waitFor()
+    await search.press('ArrowDown')
+    await search.press('Shift+Enter')
+    await dialog.getByText('ops@b.example:2200').waitFor()
+    await click('取消', dialog)
+    await search.fill('ssh -p 2200 ops@b.example')
+    assert.equal(await page.locator('.ks-server').count(), 1)
+    await current.getByText('ops@b.example:2200').waitFor()
+    await search.fill('ssh -p 2222 demo@new.example')
+    await search.press('Enter')
+    assert.equal(await dialog.getByLabel('端口').inputValue(), '2222')
+    assert.equal(await dialog.getByLabel('主机地址').inputValue(), 'new.example')
+    assert.equal(await dialog.getByLabel('用户名').inputValue(), 'demo')
+    await click('取消', dialog)
+    await click('添加主机')
+    await dialog.getByLabel('主机地址').evaluate((el) => {
+      const data = new DataTransfer()
+      data.setData('text/plain', 'ssh -l user -p3333 demo.example')
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    })
+    assert.equal(await dialog.getByLabel('用户名').inputValue(), 'user')
+    assert.equal(await dialog.getByLabel('端口').inputValue(), '3333')
+    assert.equal(await dialog.getByLabel('主机地址').inputValue(), 'demo.example')
+    assert.equal(await page.evaluate(() => window.lastLogin), undefined)
+    console.log('Host search selection, SSH paste and temporary connection form passed')
+  },
+  () => {
+    window.fixtureGroups = ['East', 'West']
+    window.fixtureHosts = ['a', 'b'].map((id, index) => ({
+      id,
+      revision: 1,
+      group: window.fixtureGroups[index],
+      address: id + '.example',
+      port: index ? 2200 : 22,
+      name: '批处理',
+      user: 'ops',
+      auth: 'password',
+    }))
+  },
+)
+
+await desktop(
   async ({ page, press, click, dialog, menu, search, command, palette, focus, term, input, output }) => {
     // F01. Password-bearing URIs and ordinary search strings never open a connection.
     await search.fill('ssh://test:password@dev.example:22')

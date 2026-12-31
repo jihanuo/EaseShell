@@ -169,7 +169,9 @@ import {
   type Item,
   type Flow,
   type Choice,
-  destination,
+  connectionInput,
+  quickTarget,
+  matchingHosts,
   endpoint,
   folderState,
   fresh,
@@ -718,10 +720,8 @@ function newHost(): Host {
   return { ...fresh(), auth: android.value && auth === 'agent' ? 'password' : auth }
 }
 const quickHost = computed(() => {
-  const raw = sidebarQuery.value.trim()
-  if (!/^ssh:\/\//i.test(raw) && !raw.includes('@') && !raw.includes(':')) return
-  const parsed = destination(raw)
-  if (parsed && !parsed.address.includes('%'))
+  const parsed = quickTarget(sidebarQuery.value)
+  if (parsed)
     return { ...newHost(), address: parsed.address, port: parsed.port || 22, user: parsed.user || '' }
 })
 function quickConnect() {
@@ -743,24 +743,15 @@ function saveTemporary(h: Host) {
     production: h.production,
   })
 }
-function matches(g: string) {
-  const q = quickHost.value
-  if (q)
-    return hosts.value.filter(
-      (h) =>
-        h.group === g &&
-        h.address.toLowerCase() === q.address.toLowerCase() &&
-        h.port === q.port &&
-        (!q.user || h.user === q.user),
-    )
-  return hosts.value.filter(
-    (h) =>
-      h.group === g &&
-      [h.name, h.address, h.user, g].some((v) =>
-        v.toLowerCase().includes(sidebarQuery.value.trim().toLowerCase()),
-      ),
-  )
-}
+const groupedHosts = computed(() => {
+  const map = new Map<string, Host[]>()
+  for (const h of matchingHosts(hosts.value, sidebarQuery.value)) {
+    if (!map.has(h.group)) map.set(h.group, [])
+    map.get(h.group)!.push(h)
+  }
+  return map
+})
+const matches = (g: string) => groupedHosts.value.get(g) || []
 async function reload() {
   const data = await invoke<Snapshot>('workspace')
   hosts.value = data.hosts
@@ -1844,18 +1835,34 @@ function focusSearch() {
   mobileNav.value = true
   nextTick(() => sidebarSearch.value?.select())
 }
-const firstResult = computed(() => {
-  if (!sidebarQuery.value.trim()) return
-  for (const group of groups.value) {
-    const result = matches(group)[0]
-    if (result) return result
-  }
-})
+const searchResults = computed(() => (sidebarQuery.value.trim() ? groups.value.flatMap(matches) : []))
+const highlightedHost = ref('')
+function highlightHost(h: Host) {
+  focusedHost.value = h.id
+  highlightedHost.value = h.id
+}
+const searchResult = computed(
+  () => searchResults.value.find((h) => h.id === highlightedHost.value) || searchResults.value[0],
+)
+watch(
+  sidebarQuery,
+  () => {
+    highlightedHost.value = ''
+  },
+  { flush: 'sync' },
+)
 function searchKeys(e: KeyboardEvent) {
-  if (e.isComposing) return
-  if (e.key === 'Enter' && firstResult.value && !e.repeat) {
+  if (e.isComposing || e.keyCode === 229) return
+  const result = searchResult.value
+  if (result && !e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
     e.preventDefault()
-    void open(firstResult.value, e.shiftKey !== behavior.openFiles)
+    const list = searchResults.value
+    const index = (list.indexOf(result) + (e.key === 'ArrowUp' ? -1 : 1) + list.length) % list.length
+    highlightedHost.value = list[index].id
+    nextTick(() => document.querySelector('.ks-server.current')?.scrollIntoView({ block: 'nearest' }))
+  } else if (e.key === 'Enter' && result && !e.repeat) {
+    e.preventDefault()
+    void open(result, e.shiftKey !== behavior.openFiles)
   } else if (e.key === 'Enter' && !e.repeat && quickHost.value) {
     e.preventDefault()
     quickConnect()
@@ -3457,7 +3464,7 @@ async function submit(andConnect = false) {
         throw new Error('标签名称不能为空')
       tab.title = newName.value.trim()
     } else if (kind === 'host' || kind === 'temporary') {
-      const target = destination(h.address)
+      const target = connectionInput(h.address)
       if (!target) throw new Error('请填写正确的主机地址和端口')
       h.address = target.address
       if (target.port) h.port = target.port
@@ -3992,7 +3999,11 @@ onBeforeUnmount(() => {
           ref="sidebarSearch"
           @keydown="searchKeys"
           :placeholder="tr('搜索主机')"
-          :title="tr('输入 user@host:port 临时连接')"
+          :title="tr('支持 user@host:端口 或 ssh -p 端口 user@host')"
+          autocomplete="off"
+          spellcheck="false"
+          :aria-activedescendant="searchResult ? 'match-' + searchResult.id : undefined"
+          aria-controls="host-results"
           :aria-label="tr('搜索主机')" /><kbd v-if="!sidebarQuery">Ctrl K</kbd
         ><button v-else :aria-label="tr('清空主机搜索')" @click="sidebarQuery = ''"><X /></button
       ></label>
@@ -4020,7 +4031,7 @@ onBeforeUnmount(() => {
       </div>
       <ContextMenuRoot
         ><ContextMenuTrigger as-child>
-          <div class="ks-hosts" @contextmenu.capture="groupTarget">
+          <div class="ks-hosts" id="host-results" @contextmenu.capture="groupTarget">
             <template v-for="g in groups" :key="g">
               <CollapsibleRoot
                 v-if="matches(g).length || (g && !sidebarQuery)"
@@ -4049,14 +4060,18 @@ onBeforeUnmount(() => {
                     <ContextMenuTrigger as-child>
                       <div
                         class="ks-server"
-                        :class="{ current: firstResult ? firstResult.id === h.id : focusedHost === h.id }"
+                        :class="{
+                          current: searchResult ? searchResult.id === h.id : focusedHost === h.id,
+                          searching: !!searchResult,
+                        }"
                       >
                         <button
                           class="ks-name"
+                          :id="'match-' + h.id"
                           :title="
                             tr(behavior.openFiles ? '{0} · 双击打开文件' : '{0} · 双击打开终端', h.address)
                           "
-                          @click="focusedHost = h.id"
+                          @click="highlightHost(h)"
                           @dblclick="open(h)"
                           @keydown.enter.prevent="open(h)"
                         >
@@ -4070,7 +4085,11 @@ onBeforeUnmount(() => {
                                     ? Database
                                     : Server
                             "
-                          /><span>{{ h.name }}</span
+                          /><span
+                            >{{ h.name
+                            }}<small v-if="searchResult && h.name !== endpoint(h)">{{
+                              endpoint(h)
+                            }}</small></span
                           ><small v-if="h.production" class="production">{{ tr('生产') }}</small>
                           <i
                             v-if="connected(h) && !offline.has(h.id)"
@@ -4155,10 +4174,10 @@ onBeforeUnmount(() => {
             <button v-if="quickHost" class="quick-host" @click="quickConnect">
               <Plus />{{ tr('仅连接这一次') }}
             </button>
-            <p v-if="sidebarQuery.trim() && !firstResult && !quickHost" class="ks-empty">
+            <p v-if="sidebarQuery.trim() && !searchResult && !quickHost" class="ks-empty">
               {{ tr('未找到主机') }}
             </p>
-            <div v-if="firstResult" class="ks-hints">
+            <div v-if="searchResult" class="ks-hints">
               {{ tr(behavior.openFiles ? 'Enter 文件　Shift+Enter 终端' : 'Enter 终端　Shift+Enter 文件') }}
             </div>
           </div> </ContextMenuTrigger

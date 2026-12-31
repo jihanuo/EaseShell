@@ -587,6 +587,19 @@ input::placeholder {
 .ks-server.current .ks-name {
   font-weight: 550;
 }
+.ks-server.searching {
+  height: auto;
+  min-height: var(--rail);
+  padding-block: 4px;
+}
+.ks-name span small {
+  display: block;
+  font-size: var(--caption);
+  color: var(--sub);
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .ks-name span,
 .ks-filename > span,
 .ks-tab-trigger span,

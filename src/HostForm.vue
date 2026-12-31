@@ -3,7 +3,7 @@ import { ref, onBeforeUnmount, onMounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { LockKeyhole, KeyRound, FolderOpen, RefreshCw, X, Fingerprint } from '@lucide/vue'
 import { tr, message } from './i18n'
-import { destination, type Host } from './workspace'
+import { connectionInput, type Host } from './workspace'
 import SecretField from './SecretField.vue'
 
 const props = defineProps<{ groups: string[]; vault: boolean; temporary?: boolean; android?: boolean }>()
@@ -27,11 +27,20 @@ function clearFile() {
   remember.value = false
 }
 function normalize() {
-  const out = destination(draft.value.address)
+  const out = connectionInput(draft.value.address)
   if (!out) return
   draft.value.address = out.address
   if (out.user) draft.value.user = out.user
   if (out.port) draft.value.port = out.port
+}
+function pasteAddress(event: ClipboardEvent) {
+  const input = event.target as HTMLInputElement
+  if (input.selectionStart !== 0 || input.selectionEnd !== input.value.length) return
+  const text = event.clipboardData?.getData('text/plain')
+  if (!text || !connectionInput(text)) return
+  event.preventDefault()
+  draft.value.address = text
+  normalize()
 }
 function method(auth: Host['auth']) {
   if (auth === draft.value.auth) return
@@ -89,10 +98,12 @@ async function refresh() {
         >{{ tr('主机地址')
         }}<input
           v-model.trim="draft.address"
+          :title="tr('支持 user@host:端口 或 ssh -p 端口 user@host')"
           :placeholder="tr('如 user@host:22')"
           required
           autocapitalize="off"
           spellcheck="false"
+          @paste="pasteAddress"
           @change="normalize"
       /></label>
       <label class="ks-field"

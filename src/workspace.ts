@@ -125,6 +125,61 @@ export function destination(input: string) {
   }
   return { address: host.replace(/^\[|\]$/g, ''), port, user }
 }
+// Parse only address fields. Never pass a command line to the OS or to SSH.
+// Accept the exact shape of "Copy SSH command", including an unbracketed IPv6 host.
+export function connectionInput(input: string) {
+  if (input.length > 2048 || /[\r\n\x00]/.test(input)) return
+  const raw = input.trim()
+  if (!/^ssh[ \t]/i.test(raw)) return destination(raw)
+  const parts = raw.split(/[ \t]+/).slice(1)
+  let port: number | undefined
+  let user: string | undefined
+  while (parts.length > 1) {
+    const flag = parts.shift()!
+    if (!/^-[pl]/.test(flag)) return
+    const value = flag.slice(2) || parts.shift()
+    if (!value) return
+    if (flag[1] === 'p') {
+      if (port !== undefined || !/^\d{1,5}$/.test(value) || +value < 1 || +value > 65535) return
+      port = +value
+    } else {
+      if (user !== undefined || !/^[\w.][\w.-]*$/.test(value)) return
+      user = value
+    }
+  }
+  const match = /^(?:([\w.][\w.-]*)@)?([\w.\[\]:-]+)$/.exec(parts[0] || '')
+  if (!match || (user && match[1])) return
+  const target = destination(match[2])
+  if (!target || (port && target.port)) return
+  return { address: target.address, user: user || match[1], port: port || target.port }
+}
+
+export function quickTarget(input: string) {
+  const raw = input.trim()
+  if (!/^ssh[ \t]|[@:]|^(?:\d{1,3}\.){3}\d{1,3}$/i.test(raw)) return
+  const parsed = connectionInput(input)
+  if (!parsed || parsed.address.includes('%')) return
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(parsed.address) && parsed.address.split('.').some((n) => +n > 255))
+    return
+  return parsed
+}
+export function matchingHosts(hosts: Host[], query: string) {
+  const raw = query.trim().toLowerCase()
+  if (!raw) return hosts.slice()
+  const q = quickTarget(query)
+  if (q)
+    return hosts.filter(
+      (h) =>
+        h.address.toLowerCase() === q.address.toLowerCase() &&
+        (h.port === (q.port || 22) || /^\d+\.\d+\.\d+\.\d+$/.test(raw)) &&
+        (!q.user || h.user === q.user),
+    )
+  const words = raw.split(/\s+/)
+  return hosts.filter((h) => {
+    const text = [h.name, h.group, endpoint(h)].join(' ').toLowerCase()
+    return words.every((word) => text.includes(word))
+  })
+}
 export function endpoint(h: Pick<Host, 'user' | 'address' | 'port'>) {
   return (
     h.user +

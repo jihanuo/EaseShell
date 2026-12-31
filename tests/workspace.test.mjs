@@ -74,7 +74,61 @@ test('quick-select merges wrapped rows, preserves hard breaks and deduplicates l
     ],
   )
 })
-import { terminalDirectory, folderCommand, nextJob, destination, endpoint } from '../src/workspace.ts'
+import {
+  terminalDirectory,
+  folderCommand,
+  nextJob,
+  destination,
+  endpoint,
+  connectionInput,
+  matchingHosts,
+  quickTarget,
+} from '../src/workspace.ts'
+test('SSH input extracts only address fields, including the app copy format', () => {
+  for (const text of [
+    'ssh -p 2200 dev@build.example',
+    'ssh -l dev -p2200 build.example',
+    'ssh -p 2200 -ldev build.example',
+  ]) {
+    assert.deepEqual(connectionInput(text), { address: 'build.example', user: 'dev', port: 2200 })
+  }
+  assert.equal(endpoint(quickTarget('ssh -p 2200 dev@2001:db8::1')), 'dev@[2001:db8::1]:2200')
+  assert.equal(quickTarget('ssh server').address, 'server')
+  assert.equal(quickTarget('192.0.2.12').address, '192.0.2.12')
+  for (const text of [
+    'dev',
+    'dev ops',
+    'ssh -p 0 u@x',
+    'ssh -p 2 -p 3 x',
+    'ssh -l user other@host',
+    'ssh -p 2200 host:22',
+    'ssh user:secret@host',
+    'ssh -i key user@host',
+    'ssh -o Foo=bar host',
+    'ssh user@host echo',
+    'ssh host;exit',
+    'ssh user@host\nnext',
+    'ssh -p 65536 host',
+    '192.0.2.311',
+    'ssh -p 80',
+    'ssh -l',
+    'ssh -p 22 -f',
+    'ssh -t host',
+    'ssh user@host/dir',
+  ])
+    assert.equal(quickTarget(text), undefined, text)
+})
+test('search combines group, name and account without selecting IP prefixes', () => {
+  const hosts = [
+    { name: 'worker', address: '192.0.2.12', user: 'alex', port: 22, group: 'West' },
+    { name: 'worker', address: '192.0.2.1', user: 'alex', port: 2222, group: 'East' },
+  ]
+  assert.deepEqual(matchingHosts(hosts, 'east ALE work'), [hosts[1]])
+  assert.deepEqual(matchingHosts(hosts, '192.0.2.1'), [hosts[1]])
+  assert.deepEqual(matchingHosts(hosts, 'ssh -p 2222 alex@192.0.2.1'), [hosts[1]])
+  assert.deepEqual(matchingHosts(hosts, 'ssh alex@192.0.2.1'), [])
+  assert.deepEqual(matchingHosts(hosts, 'ssh -p 2222 Bob@192.0.2.1'), [])
+})
 test('connection addresses accept SSH destinations and reject passwords, paths and options', () => {
   assert.deepEqual(destination('ssh://demo@host.example:2022'), {
     address: 'host.example',

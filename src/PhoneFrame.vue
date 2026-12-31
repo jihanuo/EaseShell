@@ -36,7 +36,7 @@ import { behavior } from './settings'
 import { temporary } from './exchange'
 const Preferences = defineAsyncComponent(() => import('./Preferences.vue'))
 const settings = ref<{ back: () => boolean }>()
-import type { Host } from './workspace'
+import { matchingHosts, endpoint as address, type Host } from './workspace'
 import type { PhonePage, PhoneSession, PhoneTarget, PhoneCommand } from './phone'
 import type { TermAction } from './terminalTools'
 import logo from '../src-tauri/logo.svg?url'
@@ -73,14 +73,10 @@ const sheet = ref<'' | 'host' | 'work' | 'close' | 'sessions' | 'add' | 'disconn
 const closeTab = ref<PhoneSession>()
 const search = ref<HTMLInputElement>()
 const base = ref<'hosts' | 'sessions'>('hosts')
-const address = (h: Host) => h.user + '@' + h.address + (h.port === 22 ? '' : ':' + h.port)
 const live = (h: Host) =>
   !props.offline.has(h.id) && props.tabs.some((t) => t.h.id === h.id && !t.ended && !t.pending)
 const list = computed(() => {
-  const q = query.value.toLowerCase().trim()
-  const entries = props.hosts.filter((h) =>
-    [h.name, h.group, h.address, h.user, address(h)].some((value) => value.toLowerCase().includes(q)),
-  )
+  const entries = matchingHosts(props.hosts, query.value)
   const groups = new Map<string, Host[]>()
   for (const host of entries.sort(
     (a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.lastUsed || 0) - (a.lastUsed || 0),

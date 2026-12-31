@@ -333,7 +333,7 @@ const english = {
   关闭其他标签: 'Close other tabs',
   恢复默认名称: 'Reset tab name',
   标签名称: 'Tab name',
-  '输入 user@host:port 临时连接': 'Type user@host:port to connect once',
+  '支持 user@host:端口 或 ssh -p 端口 user@host': 'Enter user@host:port or ssh -p port user@host',
   临时: 'Temporary',
   关闭标签: 'Close tab',
   标签名称不能为空: 'Enter a tab name.',
