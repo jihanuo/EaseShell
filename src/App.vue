@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import FileMenu from './FileMenu.vue'
+import FileWindow from './FileWindow.vue'
+import { nextFileIndex, sortEntries, type RowWindow } from './fileRows'
 import type { PhonePage, PhoneTarget, PhoneSession } from './phone'
 import { inputHeight } from './phone'
 import RemotePicker from './RemotePicker.vue'
@@ -40,7 +42,7 @@ import { recordUnfinished, removeTransferRecord, unfinishedTransfers } from './t
 import { cache as monitorCache, memory as monitorMemory } from './monitor'
 import { CopyPlus, Activity, RotateCcw } from '@lucide/vue'
 import SecretField from './SecretField.vue'
-import { computed, nextTick, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, markRaw, nextTick, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import {
   TabsRoot,
   TabsList,
@@ -561,11 +563,16 @@ async function syncFolder(view: View, path: string, term?: Tab, sourcePath = pat
   const epoch = ++syncEpoch,
     tab = fileTab.value,
     source = host.value,
+    sourceRequest = source.request,
     request = view.request
   const stale = () =>
     epoch !== syncEpoch ||
     fileTab.value !== tab ||
-    (!term && (source !== host.value || source.path !== sourcePath || other.value !== view)) ||
+    (!term &&
+      (source !== host.value ||
+        source.request !== sourceRequest ||
+        source.path !== sourcePath ||
+        other.value !== view)) ||
     request !== view.request ||
     modal.value ||
     busy.value ||
@@ -816,20 +823,7 @@ function selectSort(field: typeof sort.value) {
   h.asc = h.sort === field ? !h.asc : field === 'name'
   h.sort = field
 }
-function sorted(h: View) {
-  return h.entries
-    .filter((e) => h.hidden || !e.name.startsWith('.'))
-    .filter((e) => e.name.toLowerCase().includes(h.filter.toLowerCase()))
-    .sort((a, b) => {
-      if (behavior.foldersFirst && a.dir !== b.dir) return a.dir ? -1 : 1
-      return (
-        (h.asc ? 1 : -1) *
-        (h.sort === 'name'
-          ? a.name.localeCompare(b.name, language.value, { numeric: true })
-          : (a[h.sort] ?? 0) - (b[h.sort] ?? 0))
-      )
-    })
-}
+const collator = computed(() => new Intl.Collator(language.value, { numeric: true }))
 
 const record = ref<SavedItem>()
 const libraryType = ref<'workspace' | 'all'>('all')
@@ -1148,7 +1142,11 @@ function compare() {
 watch([active, () => fileTab.value?.dual], () => {
   comparison.value = undefined
 })
-const selectedEntries = (view: View) => view.entries.filter((e) => view.selected.includes(e.name))
+function selectedEntries(view: View) {
+  if (!view.selected.length) return []
+  const names = new Set(view.selected)
+  return view.entries.filter((e) => names.has(e.name))
+}
 let menuOwner: { view: View; rev: number; selected: string[]; element: HTMLElement | null } | undefined
 function menuClose() {
   const snapshot = menuOwner
@@ -1207,12 +1205,21 @@ function showOther(path: string) {
   if (!destination) return
   void load(destination, path)
 }
-function keyboardMenu() {
+async function keyboardMenu() {
   const v = host.value
   const list = lists.get(v)
+  const rev = v.request
+  const names = new Set(v.selected)
+  const index = names.size ? rows.value.findIndex((entry) => names.has(entry.name)) : -1
+  if (index >= 0) {
+    windowsForFiles.get(v)?.reveal(index)
+    await nextTick()
+  }
+  if (host.value !== v || v.request !== rev || !idleForTransfer()) return
   const row = Array.from(list?.querySelectorAll<HTMLElement>('[data-file]') ?? []).find((el) =>
-    v.selected.includes(el.dataset.file!),
+    names.has(el.dataset.file!),
   )
+  if (names.size && !row) return
   const el = row ?? list
   if (!el) return
   el.scrollIntoView({ block: 'nearest' })
@@ -1228,26 +1235,58 @@ function keyboardMenu() {
   )
 }
 
-const panels = computed(() => {
+// Selection, scroll and filter changes must not re-sort the entire directory.
+const orderedViews = computed(() => {
   const f = fileTab.value
   if (!f) return []
-  return (dual.value ? views(f) : [f.h]).map((view) => {
-    const rows = sorted(view)
+  return (dual.value ? views(f) : [f.h]).map((view) => ({
+    view,
+    entries: sortEntries(view.entries, view.sort, view.asc, behavior.foldersFirst, collator.value),
+  }))
+})
+const visibleViews = computed(() =>
+  orderedViews.value.map(({ view, entries }) => {
+    const hidden = view.hidden
+    const query = view.filter.toLowerCase()
+    const diff = diffOnly.value ? difference.value : undefined
+    const rows = entries.filter(
+      (e) =>
+        (hidden || !e.name.startsWith('.')) &&
+        (!query || e.name.toLowerCase().includes(query)) &&
+        (!diff || diff.has(e.name)),
+    )
     return {
       view,
-      rows: difference.value && diffOnly.value ? rows.filter((e) => difference.value?.has(e.name)) : rows,
-      counts: rows.filter((e) => e.dir).length,
+      rows,
+      counts: rows.reduce((n, e) => n + Number(e.dir), 0),
       segments: view.path.split('/').filter(Boolean),
-      selected: view.selected,
       sort: view.sort,
       asc: view.asc,
     }
-  })
+  }),
+)
+const panels = computed(() =>
+  visibleViews.value.map((panel) => {
+    const selected = panel.view.selected
+    const selectedNames = new Set(selected)
+    const chosen = selectedNames.size ? panel.view.entries.filter((e) => selectedNames.has(e.name)) : []
+    return { ...panel, selected, selectedNames, chosen }
+  }),
+)
+watch(diffOnly, (only) => {
+  if (!only || !difference.value) return
+  for (const { view } of visibleViews.value)
+    view.selected = view.selected.filter((n) => difference.value?.has(n))
 })
-const rows = computed(() => panels.value[side.value]?.rows ?? [])
+const rows = computed(() => visibleViews.value[side.value]?.rows ?? [])
 const windowsDesktop = navigator.platform.startsWith('Win')
 const customFrame = windowsDesktop && isTauri()
 const lists = new WeakMap<View, HTMLElement>()
+const windowsForFiles = new WeakMap<View, RowWindow>()
+function bindWindow(view: View, api?: RowWindow) {
+  if (api) windowsForFiles.set(view, api)
+  else windowsForFiles.delete(view)
+}
 
 const caps = ref<Capabilities>(none)
 const android = computed(
@@ -1805,12 +1844,22 @@ const menuItems = computed(() => [
   { label: '转到路径…', icon: Link, action: 'path' },
 ])
 
+function resetFileSelection(view: View) {
+  view.selected = []
+  view.anchor = ''
+}
+function changeQuery(view: View) {
+  resetFileSelection(view)
+  const list = lists.get(view)
+  if (list) list.scrollTop = 0
+}
 function toggleSearch() {
   searchShown.value = !searchShown.value
   if (searchShown.value) nextTick(() => paneInput('.ks-filequery input')?.focus())
   else {
     host.value.filter = ''
-    host.value.selected = []
+    changeQuery(host.value)
+    restoreFocus()
   }
 }
 
@@ -1819,14 +1868,108 @@ function pick(x: Entry, e: MouseEvent | KeyboardEvent) {
   if (android.value && x.dir && e instanceof MouseEvent) return openEntry(x)
   const h = host.value,
     n = x.name
-  const i = rows.value.findIndex((r) => r.name === h.anchor),
-    j = rows.value.indexOf(x)
-  if (e.shiftKey && i >= 0 && j >= 0)
-    h.selected = rows.value.slice(Math.min(i, j), Math.max(i, j) + 1).map((r) => r.name)
+  const range = e.shiftKey && (e instanceof MouseEvent || e.key.length > 1)
+  const i = range && h.anchor ? rows.value.findIndex((r) => r.name === h.anchor) : -1
+  const j = i >= 0 ? rows.value.indexOf(x) : -1
+  if (i >= 0 && j >= 0) h.selected = rows.value.slice(Math.min(i, j), Math.max(i, j) + 1).map((r) => r.name)
   else if (e.ctrlKey || e.metaKey)
     h.selected = h.selected.includes(n) ? h.selected.filter((v) => v !== n) : [...h.selected, n]
   else h.selected = [n]
-  if (!e.shiftKey) h.anchor = n
+  if (i < 0) h.anchor = n
+}
+async function focusFile(index: number, event: KeyboardEvent, pageStep = 0) {
+  const view = host.value
+  const entry = rows.value[index]
+  if (!entry || view.loading || view.error) return
+  const request = view.request
+  if (event.shiftKey && !view.anchor) view.anchor = view.selected[0] || entry.name
+  pick(entry, event)
+  windowsForFiles.get(view)?.reveal(index, false, pageStep)
+  await nextTick()
+  if (view !== host.value || request !== view.request || !idleForTransfer()) return
+  Array.from(lists.get(view)?.querySelectorAll<HTMLElement>('[data-file]') ?? [])
+    .find((el) => el.dataset.file === entry.name)
+    ?.focus({ preventScroll: true })
+}
+let typeAhead: { request: number; time: number; prefix: string } | undefined
+watch(host, () => {
+  typeAhead = undefined
+})
+function fileKeys(e: KeyboardEvent) {
+  // Escape belongs to the drag while a pointer is captured. Retain the batch for a retry.
+  if (
+    outgoing ||
+    e.defaultPrevented ||
+    e.isComposing ||
+    e.keyCode === 229 ||
+    busy.value ||
+    !idleForTransfer()
+  )
+    return
+  const target = e.target as HTMLElement
+  if (!target.matches('.ks-list, .ks-entry') || e.ctrlKey || e.altKey) return
+  const view = host.value
+  const entries = rows.value
+  const name = target.dataset.file || view.selected.at(-1)
+  const at = name ? entries.findIndex((x) => x.name === name) : -1
+  if (mac && e.metaKey && e.key === 'ArrowDown' && at >= 0) {
+    e.preventDefault()
+    if (!e.repeat) openEntry(entries[at])
+    return
+  }
+  if (e.metaKey) return
+  const page = windowsForFiles.get(view)?.pageLength() || 10
+  let index = nextFileIndex(e.key, at, entries.length, page)
+  if (e.key === 'Enter' && at >= 0) {
+    e.preventDefault()
+    if (e.repeat || view.loading || view.error) return
+    if (mac) {
+      view.selected = [entries[at].name]
+      action('rename')
+    } else openEntry(entries[at])
+    return
+  }
+  if (e.key === 'Escape' && view.selected.length) {
+    e.preventDefault()
+    resetFileSelection(view)
+    return
+  }
+  if (e.key.length === 1 && e.key !== ' ' && entries.length) {
+    const now = performance.now()
+    const letter = e.key.toLowerCase()
+    const previous = typeAhead?.request === view.request && now - typeAhead.time < 750 ? typeAhead.prefix : ''
+    const prefix = previous === letter ? letter : previous + letter
+    const base = prefix.length === 1 ? at + 1 : Math.max(0, at)
+    typeAhead = { request: view.request, time: now, prefix }
+    for (let n = 0; n < entries.length; n++) {
+      const i = (base + n) % entries.length
+      if (entries[i].name.toLowerCase().startsWith(prefix)) {
+        index = i
+        break
+      }
+    }
+  } else typeAhead = undefined
+  if (index < 0) return
+  e.preventDefault()
+  const step = e.key === 'PageUp' ? -page : e.key === 'PageDown' ? page : 0
+  void focusFile(index, e, step)
+}
+function queryKeys(e: KeyboardEvent) {
+  if (
+    e.isComposing ||
+    e.keyCode === 229 ||
+    !rows.value.length ||
+    e.repeat ||
+    busy.value ||
+    host.value.loading ||
+    host.value.error
+  )
+    return
+  if (e.key === 'Enter' || e.key === 'ArrowDown') {
+    e.preventDefault()
+    if (e.key === 'Enter' && rows.value.length === 1) openEntry(rows.value[0])
+    else void focusFile(0, e)
+  }
 }
 function openEntry(x: Entry) {
   if (x.dir) nav(join(host.value.path, x.name))
@@ -1837,8 +1980,11 @@ function openEntry(x: Entry) {
 }
 function context(e: MouseEvent) {
   const row = (e.target as HTMLElement).closest<HTMLElement>('[data-file]')
-  if (!row) host.value.selected = []
-  else if (!selected.value.includes(row.dataset.file!)) host.value.selected = [row.dataset.file!]
+  if (!row) resetFileSelection(host.value)
+  else if (!selected.value.includes(row.dataset.file!)) {
+    host.value.selected = [row.dataset.file!]
+    host.value.anchor = row.dataset.file!
+  }
   menuOwner = { view: host.value, rev: host.value.request, selected: [...selected.value], element: row }
 }
 
@@ -2163,7 +2309,12 @@ function hostKeys(e: KeyboardEvent) {
     else if (simple && key === 'f2' && h.selected.length === 1) perform = () => action('rename')
     else if (((simple && key === 'delete') || (mac && e.metaKey && key === 'backspace')) && h.selected.length)
       perform = () => action('remove')
-    else if ((e.altKey || (mac && e.metaKey)) && key === 'arrowup')
+    else if (e.altKey && !cmd && !e.shiftKey && (key === 'arrowleft' || key === 'arrowright'))
+      perform = () => history(key === 'arrowleft' ? 'past' : 'future')
+    else if (
+      (simple && !mac && key === 'backspace') ||
+      ((e.altKey || (mac && e.metaKey)) && key === 'arrowup')
+    )
       perform = () => nav(h.path.slice(0, h.path.lastIndexOf('/')) || '/')
     else if (cmd && !e.altKey) {
       if (key === 'n' && e.shiftKey) perform = () => action('mkdir')
@@ -2226,7 +2377,7 @@ function prepareChange(kind: ChangeKind) {
   )
     return tell('请等待目录加载完成')
   if (hasJob(view)) return tell('请先完成传输')
-  const items = kind === 'create' ? [] : view.entries.filter((e) => view.selected.includes(e.name))
+  const items = kind === 'create' ? [] : selectedEntries(view)
   if (items.length !== (kind === 'create' ? 0 : view.selected.length) || (kind !== 'create' && !items.length))
     return tell('请重新选择')
   if (items.some((e) => !e.dir && !e.regular)) return tell('不支持链接或特殊文件')
@@ -2578,15 +2729,23 @@ function setDirectory(h: View, p: string, items: Entry[], via?: 'past' | 'future
     h.path = p
     h.filter = ''
     h.scroll = 0
-    h.anchor = ''
-    h.selected = []
+    resetFileSelection(h)
     const el = lists.get(h)
-    if (el) el.scrollTop = 0
+    if (el) {
+      if (el.contains(document.activeElement) && document.activeElement?.matches('[data-file]'))
+        el.focus({ preventScroll: true })
+      el.scrollTop = 0
+    }
   }
   if (behavior.recentDirs)
     recent.set(h.id, [p, ...(recent.get(h.id) || []).filter((s) => s !== p)].slice(0, 12))
-  h.entries = items
-  h.selected = h.selected.filter((x) => items.some((e) => e.name === x))
+  // A listing is immutable until replaced by the next SFTP response.
+  h.entries = markRaw(items)
+  if (h.selected.length) {
+    const names = new Set(items.map((e) => e.name))
+    h.selected = h.selected.filter((name) => names.has(name))
+    if (!names.has(h.anchor)) h.anchor = ''
+  }
 }
 async function refreshPeer(view: View, destination: string) {
   const peer = other.value
@@ -2601,6 +2760,7 @@ async function load(h: View, path: string, via?: 'past' | 'future') {
     const [p, items] = await invoke<[string, Entry[]]>('browse', { id: h.id, path })
     if (n !== h.request) return
     setDirectory(h, p, items, via)
+    return h.request
   } catch (e) {
     if (n === h.request) {
       h.error = String(e)
@@ -2626,40 +2786,48 @@ function toggleLinkedFolders() {
 watch([active, dual], () => {
   linkedFolders.value = undefined
 })
-async function nav(p: string) {
+// Capture both roots and the peer's revision before the first request starts.
+// A late source reply must never take over a pane that was navigated independently.
+function linkedNavigation() {
   const source = host.value
   const peer = other.value
   const link = linkedFolders.value
-  if (fileTab.value) fileTab.value.follow = false
-  const request = source.request + 1
-  await load(source, p)
-  if (
-    !link ||
-    linkedFolders.value !== link ||
-    !peer ||
-    source !== host.value ||
-    source.error ||
-    source.request !== request ||
-    peer !== other.value
-  )
-    return
-  const left = source === link.left
-  if ((left ? link.right : link.left) !== peer) return
-  const root = link.roots[left ? 0 : 1]
-  const prefix = root.endsWith('/') ? root : root + '/'
-  if (source.path !== root && !source.path.startsWith(prefix)) {
-    toggleLinkedFolders()
-    return
+  if (!peer || !link) return
+  const peerRequest = peer.request
+  return async (request?: number) => {
+    if (
+      linkedFolders.value !== link ||
+      source !== host.value ||
+      source.error ||
+      source.request !== request ||
+      peer !== other.value ||
+      peer.loading ||
+      peer.request !== peerRequest
+    )
+      return
+    const left = source === link.left
+    if ((left ? link.right : link.left) !== peer) return
+    const root = link.roots[left ? 0 : 1]
+    const prefix = root.endsWith('/') ? root : root + '/'
+    if (source.path !== root && !source.path.startsWith(prefix)) {
+      toggleLinkedFolders()
+      return
+    }
+    const relative = source.path === root ? '' : source.path.slice(prefix.length)
+    const peerRoot = link.roots[left ? 1 : 0]
+    const target = relative ? join(peerRoot, relative) : peerRoot
+    if (target !== peer.path) await syncFolder(peer, target, undefined, source.path)
   }
-  const relative = source.path === root ? '' : source.path.slice(prefix.length)
-  const peerRoot = link.roots[left ? 1 : 0]
-  const target = relative ? join(peerRoot, relative) : peerRoot
-  if (target !== peer.path) await syncFolder(peer, target, undefined, source.path)
+}
+async function nav(p: string, via?: 'past' | 'future') {
+  const follow = linkedNavigation()
+  if (fileTab.value) fileTab.value.follow = false
+  const request = await load(host.value, p, via)
+  await follow?.(request)
 }
 function history(v: 'past' | 'future') {
-  if (fileTab.value) fileTab.value.follow = false
   const p = host.value[v].at(-1)
-  if (p) void load(host.value, p, v)
+  if (p) void nav(p, v)
 }
 function menuAction(kind: string) {
   if (kind !== 'path') return action(kind)
@@ -2696,7 +2864,7 @@ function action(kind: string) {
   }
   if (kind === 'hidden') {
     host.value.hidden = !host.value.hidden
-    host.value.selected = []
+    changeQuery(host.value)
     return
   }
   if (kind === 'copy') {
@@ -2903,7 +3071,7 @@ async function choose(kind: string, external = false, copyAfter = false) {
     p = h.path,
     guard = stage(h)
   if (kind === 'paste') return pasteObjects(h)
-  const all = h.entries.filter((x) => h.selected.includes(x.name))
+  const all = selectedEntries(h)
   const entries = all.filter((e) => e.dir || e.regular)
   const rejected =
     kind === 'download'
@@ -3298,12 +3466,14 @@ async function highlight(view: View, name: string) {
   view.filter = ''
   if (name.startsWith('.')) view.hidden = true
   view.selected = [name]
+  view.anchor = name
   if (android.value) view.highlight = name
   await nextTick()
   if (host.value === view)
-    Array.from(lists.get(view)?.querySelectorAll<HTMLElement>('[data-file]') ?? [])
-      .find((el) => el.dataset.file === name)
-      ?.scrollIntoView({ block: 'center' })
+    windowsForFiles.get(view)?.reveal(
+      rows.value.findIndex((e) => e.name === name),
+      true,
+    )
 }
 function leavePath(e: Event) {
   if (
@@ -3327,15 +3497,21 @@ function focusForm(e: Event) {
 async function submitPath() {
   if (busy.value) return
   if (fileTab.value) fileTab.value.follow = false
+  const follow = linkedNavigation()
+  let request: number | undefined
   busy.value = true
   try {
-    await jump(host.value, pathDraft.value)
+    request = await jump(host.value, pathDraft.value)
     editingPath.value = false
   } catch (e) {
     tell(e)
     paneInput('.ks-path-input input')?.select()
   } finally {
     busy.value = false
+  }
+  if (request !== undefined && request === host.value.request) {
+    restoreFocus()
+    await follow?.(request)
   }
 }
 async function jump(h: Host, path: string) {
@@ -3359,9 +3535,11 @@ async function jump(h: Host, path: string) {
   } else active.value = page.id
   const v = host.value
   setDirectory(v, p, items)
+  const applied = v.request
   v.filter = ''
-  v.selected = []
+  resetFileSelection(v)
   if (name) await highlight(v, name)
+  return applied
 }
 async function fromTerminal(h: Host, p: string) {
   if (busy.value) return
@@ -4503,7 +4681,9 @@ onBeforeUnmount(() => {
         @dismiss="documents(true)"
       />
       <div
-        v-for="({ view: host, segments, rows, counts, selected, sort, asc }, i) in android ? [] : panels"
+        v-for="(
+          { view: host, segments, rows, counts, selected, selectedNames, chosen, sort, asc }, i
+        ) in android ? [] : panels"
         :key="active + '-' + i + '-' + (fileTab?.h === host ? 'main' : 'aux')"
         class="ks-view ks-file-pane"
         :class="{ working: i === side }"
@@ -4782,8 +4962,9 @@ onBeforeUnmount(() => {
         <div v-if="(i === side && searchShown) || !!host.filter" class="ks-filequery">
           <Search /><input
             v-model="host.filter"
-            @input="host.selected = []"
+            @input="changeQuery(host)"
             :placeholder="tr('在当前目录中搜索')"
+            @keydown="queryKeys"
             @keydown.esc="toggleSearch"
           /><button class="ico" :aria-label="tr('关闭搜索')" @click="toggleSearch"><X /></button>
         </div>
@@ -4794,7 +4975,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="ks-columnarea" :class="{ rawBytes: behavior.exactSize, utc: behavior.utc }">
           <FileMenu
-            :items="selectedEntries(host)"
+            :items="chosen"
             :locked="busy || host.loading || !!host.error"
             :hidden="host.hidden"
             :dual="dual"
@@ -4809,7 +4990,8 @@ onBeforeUnmount(() => {
               :ref="(el) => mountedList(host, el)"
               @scroll="host.scroll = ($event.target as HTMLElement).scrollTop"
               @contextmenu.capture="context"
-              @click.self="host.selected = []"
+              @keydown="fileKeys"
+              @click.self="resetFileSelection(host)"
             >
               <div class="ks-columns ks-grid">
                 <button @click="selectSort('name')">
@@ -4823,50 +5005,48 @@ onBeforeUnmount(() => {
                   }}<component v-if="sort === 'modified'" :is="asc ? ArrowUp : ArrowDown" /></button
                 ><span>{{ tr('权限') }}</span>
               </div>
-              <button
-                class="ks-entry ks-grid"
-                v-for="entry of rows"
-                :key="entry.name"
-                :data-file="entry.name"
-                :title="
-                  caps.dragRemoteToOs
-                    ? caps.pasteRemoteIntoOs && entry.regular
-                      ? tr('拖到桌面或文件夹空白处下载 · Alt 拖动使用系统复制')
-                      : tr('拖到桌面或资源管理器文件夹空白处下载')
-                    : undefined
-                "
-                @pointerdown="startOutbound($event, entry)"
-                @pointermove="moveOutbound"
-                @pointerup="finishOutbound"
-                @pointercancel="stopOutbound"
-                @lostpointercapture="stopOutbound"
-                @dragstart.prevent
-                :aria-pressed="selected.includes(entry.name)"
-                :class="{
-                  delivered: host.highlight === entry.name,
-                  dropinto: i === dropPane && dropPath === join(host.path, entry.name),
-                }"
-                @click="pick(entry, $event)"
-                @dblclick="!android && openEntry(entry)"
-                @keydown.enter.prevent="
-                  !$event.isComposing &&
-                  (mac ? ((host.selected = [entry.name]), action('rename')) : openEntry(entry))
-                "
-              >
-                <span class="ks-filename"
-                  ><component
-                    :is="fileIcon(entry)"
-                    :class="entry.dir ? 'ks-dir' : 'ks-ext-' + entry.name.split('.').pop()"
-                  /><span>{{ entry.name }}</span
-                  ><small v-if="difference?.has(entry.name)" class="diff-name">{{
-                    message(difference.get(entry.name))
-                  }}</small></span
+              <FileWindow :items="rows" @ready="bindWindow(host, $event)" v-slot="{ visible }">
+                <button
+                  class="ks-entry ks-grid"
+                  v-for="entry of visible"
+                  :key="entry.name"
+                  :data-file="entry.name"
+                  :title="
+                    caps.dragRemoteToOs
+                      ? caps.pasteRemoteIntoOs && entry.regular
+                        ? tr('拖到桌面或文件夹空白处下载 · Alt 拖动使用系统复制')
+                        : tr('拖到桌面或资源管理器文件夹空白处下载')
+                      : undefined
+                  "
+                  @pointerdown="startOutbound($event, entry)"
+                  @pointermove="moveOutbound"
+                  @pointerup="finishOutbound"
+                  @pointercancel="stopOutbound"
+                  @lostpointercapture="stopOutbound"
+                  @dragstart.prevent
+                  :aria-pressed="selectedNames.has(entry.name)"
+                  :class="{
+                    delivered: host.highlight === entry.name,
+                    dropinto: i === dropPane && dropPath === join(host.path, entry.name),
+                  }"
+                  @click="pick(entry, $event)"
+                  @dblclick="!android && openEntry(entry)"
                 >
-                <span :title="behavior.exactSize && !entry.dir ? displaySize(entry.size) : undefined">{{
-                  displaySize(entry.dir ? null : entry.size)
-                }}</span><span>{{ displayTime(entry) }}</span
-                ><span>{{ entry.mode }}</span>
-              </button>
+                  <span class="ks-filename"
+                    ><component
+                      :is="fileIcon(entry)"
+                      :class="entry.dir ? 'ks-dir' : 'ks-ext-' + entry.name.split('.').pop()"
+                    /><span>{{ entry.name }}</span
+                    ><small v-if="difference?.has(entry.name)" class="diff-name">{{
+                      message(difference.get(entry.name))
+                    }}</small></span
+                  >
+                  <span :title="behavior.exactSize && !entry.dir ? displaySize(entry.size) : undefined">{{
+                    displaySize(entry.dir ? null : entry.size)
+                  }}</span><span>{{ displayTime(entry) }}</span
+                  ><span>{{ entry.mode }}</span>
+                </button>
+              </FileWindow>
               <p v-if="host.error || host.loading" class="ks-empty">
                 {{ message(host.error) || tr('正在读取目录…') }}
                 <button v-if="host.error" class="ks-btn" @click="open(host, true, false, current)">
@@ -4898,18 +5078,12 @@ onBeforeUnmount(() => {
           <div v-if="selected.length" class="m4-selection">
             <span
               >{{ tr('已选 {0} 项', selected.length) }} ·
-              {{
-                format(
-                  rows
-                    .filter((e) => selected.includes(e.name) && !e.dir)
-                    .reduce((a, b) => a + (b.size || 0), 0),
-                )
-              }}
-              {{ rows.some((e) => selected.includes(e.name) && e.dir) ? tr('（不含目录）') : '' }}</span
+              {{ format(chosen.reduce((a, b) => a + (b.dir ? 0 : b.size || 0), 0)) }}
+              {{ chosen.some((e) => e.dir) ? tr('（不含目录）') : '' }}</span
             >
             <button :aria-label="tr('复制路径')" :title="tr('复制路径')" @click="action('copy')">
               <Copy /><span>{{ tr('复制路径') }}</span></button
-            ><button :aria-label="tr('取消选择')" :title="tr('取消选择')" @click="host.selected = []">
+            ><button :aria-label="tr('取消选择')" :title="tr('取消选择')" @click="resetFileSelection(host)">
               <X /><span>{{ tr('取消选择') }}</span>
             </button>
           </div>

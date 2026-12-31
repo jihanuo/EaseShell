@@ -30,6 +30,8 @@ import {
   Clock,
 } from '@lucide/vue'
 import { type Entry } from './workspace'
+import FileWindow from './FileWindow.vue'
+import type { RowWindow } from './fileRows'
 import { displaySize, displayTime } from './settings'
 import { message, tr, countLabel } from './i18n'
 import PhoneSheet from './PhoneSheet.vue'
@@ -60,7 +62,14 @@ const search = ref(false)
 const input = ref<HTMLInputElement>(),
   list = ref<HTMLElement>()
 const pathDraft = ref('')
-const selection = computed(() => props.rows.filter((e) => selected.value.includes(e.name)))
+const selectedNames = computed(() => new Set(selected.value))
+const selection = computed(() =>
+  selectedNames.value.size ? props.rows.filter((e) => selectedNames.value.has(e.name)) : [],
+)
+let fileWindow: RowWindow | undefined
+function bindWindow(api?: RowWindow) {
+  fileWindow = api
+}
 const one = computed(() => (selection.value.length === 1 ? selection.value[0] : undefined))
 const usable = computed(() => selection.value.length > 0 && selection.value.every((e) => e.regular || e.dir))
 const frozen = computed(() => props.busy || props.loading || !!props.error)
@@ -171,10 +180,16 @@ watch(
     search.value = false
   },
 )
+watch(filter, () => {
+  if (list.value) list.value.scrollTop = 0
+})
 watch([() => props.highlight, () => props.loading], () =>
   nextTick(() => {
     if (!props.loading && props.highlight)
-      list.value?.querySelector<HTMLElement>('.p-row.delivered')?.scrollIntoView({ block: 'center' })
+      fileWindow?.reveal(
+        props.rows.findIndex((e) => e.name === props.highlight),
+        true,
+      )
   }),
 )
 onBeforeUnmount(() => {
@@ -267,36 +282,38 @@ function finishPull() {
           <FolderOpen />
           <p>{{ filter ? tr('没有匹配的文件') : tr('此文件夹为空') }}</p>
         </div>
-        <div
-          v-for="e in rows"
-          :key="e.name"
-          class="p-row"
-          :class="{ delivered: e.name === highlight, chosen: selected.includes(e.name) }"
-          :data-file="e.name"
-          @contextmenu.prevent="!suppress && more(e)"
-        >
-          <button
-            class="p-main"
-            :disabled="frozen"
-            :aria-pressed="selected.includes(e.name)"
-            @click="tap(e)"
-            @pointerdown="begin($event, e)"
-            @pointerup="endPress"
-            @pointercancel="endPress"
-            @pointermove="move"
+        <FileWindow :items="rows" @ready="bindWindow" v-slot="{ visible }">
+          <div
+            v-for="e in visible"
+            :key="e.name"
+            class="p-row"
+            :class="{ delivered: e.name === highlight, chosen: selectedNames.has(e.name) }"
+            :data-file="e.name"
+            @contextmenu.prevent="!suppress && more(e)"
           >
-            <span class="p-glyph" :class="{ folder: e.dir }"
-              ><Check v-if="selected.includes(e.name)" /><Folder v-else-if="e.dir" /><File v-else
-            /></span>
-            <span
-              ><b>{{ e.name }}</b
-              ><small>{{ details(e) }}</small></span
+            <button
+              class="p-main"
+              :disabled="frozen"
+              :aria-pressed="selectedNames.has(e.name)"
+              @click="tap(e)"
+              @pointerdown="begin($event, e)"
+              @pointerup="endPress"
+              @pointercancel="endPress"
+              @pointermove="move"
             >
-          </button>
-          <button class="p-ico" :aria-label="tr('{0} 的操作', e.name)" :disabled="frozen" @click="more(e)">
-            <Ellipsis />
-          </button>
-        </div>
+              <span class="p-glyph" :class="{ folder: e.dir }"
+                ><Check v-if="selectedNames.has(e.name)" /><Folder v-else-if="e.dir" /><File v-else
+              /></span>
+              <span
+                ><b>{{ e.name }}</b
+                ><small>{{ details(e) }}</small></span
+              >
+            </button>
+            <button class="p-ico" :aria-label="tr('{0} 的操作', e.name)" :disabled="frozen" @click="more(e)">
+              <Ellipsis />
+            </button>
+          </div>
+        </FileWindow>
       </template>
     </div>
     <nav class="p-nav" :aria-label="tr('文件操作')" v-if="!selection.length">

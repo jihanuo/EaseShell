@@ -462,6 +462,7 @@
   padding: 0;
 }
 .p-files {
+  --entry: 63px;
   padding-top: 0;
   touch-action: pan-y;
   user-select: none;
@@ -469,7 +470,7 @@
 }
 .p-files .p-row,
 .p-files .p-main {
-  min-height: 63px;
+  min-height: var(--entry);
 }
 .p-files .p-glyph {
   background: none;

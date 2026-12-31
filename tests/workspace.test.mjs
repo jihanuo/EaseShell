@@ -1,5 +1,39 @@
 import { shortcut, confirmPaste, preview, decodeFrame, inputQueue, touchInput } from '../src/terminal.ts'
 import test from 'node:test'
+import { fileWindow, nextFileIndex, sortEntries } from '../src/fileRows.ts'
+test('file rows stay bounded and cover visible entries at fractional line heights', () => {
+  assert.deepEqual(fileWindow(0, 0, 480, 36), { start: 0, end: 0 })
+  assert.deepEqual(fileWindow(80, 100, 480, 36), { start: 0, end: 80 })
+  for (const height of [220, 675, 1440]) {
+    for (const line of [30, 35.75, 44, 63]) {
+      for (const top of [-1, 0, 51.2, 1234567, 100000 * line - height, 100000 * line]) {
+        const { start, end } = fileWindow(100000, top, height, line)
+        assert.ok(start >= 0 && end <= 100000 && end - start <= Math.ceil(height / line) + 21)
+        assert.ok(start * line <= Math.max(0, top))
+        assert.ok(end * line >= Math.min(100000 * line, top + height))
+      }
+    }
+  }
+  assert.equal(nextFileIndex('ArrowUp', -1, 0, 14), -1)
+  assert.equal(nextFileIndex('ArrowUp', -1, 5, 14), 4)
+  assert.equal(nextFileIndex('PageDown', 100, 102, 14), 101)
+  assert.equal(nextFileIndex('PageUp', 8, 102, 14), 0)
+  assert.equal(nextFileIndex('ArrowDown', -1, 102, 14), 0)
+  assert.equal(nextFileIndex('Escape', 4, 102, 14), -1)
+})
+test('natural sorting preserves the original SFTP listing and folder preference', () => {
+  const rows = [
+    { name: 'log-12', size: 5, dir: false },
+    { name: 'log-9', size: 20, dir: false },
+    { name: 'src', size: null, dir: true },
+  ]
+  const order = (field, asc, folders) =>
+    sortEntries(rows, field, asc, folders, new Intl.Collator('en', { numeric: true })).map((e) => e.name)
+  assert.deepEqual(order('name', true, true), ['src', 'log-9', 'log-12'])
+  assert.deepEqual(order('size', false, true), ['src', 'log-9', 'log-12'])
+  assert.deepEqual(order('size', false, false), ['log-9', 'log-12', 'src'])
+  assert.equal(rows[0].name, 'log-12')
+})
 import { Selection, counts, matches, remotePath, restoreTasks, overlaps } from '../src/sync/review.ts'
 test('sync review handles 100k entries, bulk filters and reversible selection', () => {
   const actions = ['create', 'update', 'keep', 'conflict', 'blocked', 'replace', 'mkdir', 'unknown']

@@ -176,7 +176,10 @@ try {
       if (cancel) await page.keyboard.press('Escape')
       await page.mouse.move(-15, rect.y)
       await page.mouse.up()
-      if (cancel) assert.equal(await page.getByRole('dialog').count(), 0)
+      if (cancel) {
+        assert.equal(await page.getByRole('dialog').count(), 0)
+        assert.equal(await page.locator('.ks-entry[aria-pressed=true]').count(), 2)
+      }
     }
     await page.getByText('本机 · Desktop').waitFor()
     await dialogButton('下载')

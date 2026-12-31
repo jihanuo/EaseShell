@@ -795,6 +795,8 @@ input::placeholder {
 }
 .ks-list {
   min-height: 0;
+  overflow-anchor: none;
+  scroll-padding-top: 33px;
   flex: 1;
   position: relative;
   overflow: auto;
