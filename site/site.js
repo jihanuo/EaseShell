@@ -41,17 +41,11 @@ const scenes = {
   ],
   paste: [
     ['确认粘贴上传的目录', '复制本地文件，粘贴到终端，确认目标目录后上传。'],
-    [
-      'Confirm a pasted upload',
-      'Paste a copied file into the terminal and confirm the upload folder.',
-    ],
+    ['Confirm a pasted upload', 'Paste a copied file into the terminal and confirm the upload folder.'],
   ],
   files: [
     ['双栏文件管理', '在两个远程目录之间复制或移动文件。'],
-    [
-      'Two remote folders',
-      'Copy or move files between two remote folders.',
-    ],
+    ['Two remote folders', 'Copy or move files between two remote folders.'],
   ],
   editor: [
     ['远程文件查找与替换', '直接编辑远程文本文件，支持查找替换和切换编码。'],
@@ -62,27 +56,15 @@ const scenes = {
   ],
   connect: [
     ['选择主机认证方式', '粘贴 SSH 地址，用密码、私钥或 SSH Agent 登录。'],
-    [
-      'Host authentication',
-      'Paste an SSH address and sign in with a password, private key or SSH agent.',
-    ],
+    ['Host authentication', 'Paste an SSH address and sign in with a password, private key or SSH agent.'],
   ],
   settings: [
-    [
-      '终端主题和光标预览',
-      '调整终端配色、字号和行距，当前会话立即生效。',
-    ],
-    [
-      'Terminal appearance and cursor preview',
-      'Change colors, font size and line spacing in open sessions.',
-    ],
+    ['终端主题和光标预览', '调整终端配色、字号和行距，当前会话立即生效。'],
+    ['Terminal appearance and cursor preview', 'Change colors, font size and line spacing in open sessions.'],
   ],
   mobileSettings: [
     ['手机终端设置', '按输入习惯调整扩展键的顺序。'],
-    [
-      'Mobile terminal preferences',
-      'Reorder the extra keys above the keyboard.',
-    ],
+    ['Mobile terminal preferences', 'Reorder the extra keys above the keyboard.'],
   ],
   hosts: [
     ['手机主机列表', '点主机名打开终端，点文件夹图标浏览文件。'],
@@ -90,10 +72,7 @@ const scenes = {
   ],
   terminal: [
     ['手机终端与扩展键', '左右滑动键盘上方的按键栏，使用 Esc、Tab 和方向键。'],
-    [
-      'Mobile terminal with extra keys',
-      'Swipe the extra key row for Esc, Tab and arrow keys.',
-    ],
+    ['Mobile terminal with extra keys', 'Swipe the extra key row for Esc, Tab and arrow keys.'],
   ],
   mobileFiles: [
     ['单栏文件与底部操作区', '长按多选文件，下拉刷新目录。'],
@@ -101,10 +80,7 @@ const scenes = {
   ],
   sheet: [
     ['文件操作面板', '点文件可编辑、保存到手机或复制路径。'],
-    [
-      'Mobile file actions',
-      'Tap a file to edit it, save it locally or copy its path.',
-    ],
+    ['Mobile file actions', 'Tap a file to edit it, save it locally or copy its path.'],
   ],
 }
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -129,6 +105,17 @@ function showScene(value, animate = true) {
   changeArt(small, desk, title, animate)
   one('#description').textContent = description
 }
+let nearPhone = params.hash === '#mobile' || params.searchParams.has('phone')
+const phoneWatch = new IntersectionObserver(
+  ([entry]) => {
+    if (!entry.isIntersecting) return
+    nearPhone = true
+    showPhone(handset, false)
+    phoneWatch.disconnect()
+  },
+  { rootMargin: '320px' },
+)
+phoneWatch.observe(one('#mobile'))
 function showPhone(value, animate = true) {
   handset = value
   const [title, desc] =
@@ -136,8 +123,10 @@ function showPhone(value, animate = true) {
       Number(english)
     ]
   modes.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.phone === value)))
-  changeArt(phone, 'phone-' + value, title, animate)
-  changeArt(darkPhone, value === 'terminal' ? 'phone-files' : 'phone-terminal', '', false)
+  if (animate || nearPhone) {
+    changeArt(phone, 'phone-' + value, title, animate)
+    changeArt(darkPhone, value === 'terminal' ? 'phone-files' : 'phone-terminal', '', false)
+  }
   one('#phone-detail').textContent = desc
 }
 function setUpChoices(buttons, key, select, surface, img) {
@@ -357,6 +346,86 @@ const sceneWatch = new IntersectionObserver((entries) => {
   if (!entries[0].isIntersecting && !movie.paused) movie.pause()
 })
 sceneWatch.observe(movie)
+// The demo is below the initial viewport. Do not fetch both languages' posters.
+let nearDemo = false
+const posterWatch = new IntersectionObserver(
+  ([entry]) => {
+    if (!entry.isIntersecting) return
+    nearDemo = true
+    movie.poster = fileName('paste')
+    posterWatch.disconnect()
+  },
+  { rootMargin: '230px' },
+)
+posterWatch.observe(movie)
+
+const platforms = all('button[data-os]')
+const download = one('#get-app')
+const windowsLink = one('#get-windows .primary').href
+const release = one('#release-links a')
+const windowsVersion = release.textContent
+const releaseRoot = 'https://github.com/jihanuo/EaseShell/releases/'
+// Only a hint for the chooser. Never guess a Mac's CPU or start a download.
+function suggestedPlatform(url) {
+  const explicit = url.searchParams.get('os')
+  if (platforms.some((b) => b.dataset.os === explicit)) return explicit
+  const ua = navigator.userAgent
+  if (/Android/i.test(ua)) return 'android'
+  if (/iPhone|iPad|iPod|CrOS/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return ''
+  if (/Windows/i.test(ua)) return 'windows'
+  if (/Macintosh|Mac OS X/i.test(ua)) return 'macos'
+  if (/Linux/i.test(ua)) return 'linux'
+  return ''
+}
+let platform = suggestedPlatform(params)
+function showDownloads() {
+  const current = platform || 'windows'
+  for (const button of platforms) {
+    const selected = current === button.dataset.os
+    button.setAttribute('aria-pressed', String(selected))
+    document.getElementById(button.getAttribute('aria-controls')).hidden = !selected
+  }
+  one('.platforms').hidden = false
+  const version = current === 'windows' ? windowsVersion : windowsVersion + '-platform.1'
+  release.textContent = version
+  release.href = releaseRoot + 'tag/' + version
+  one('#release-links a:nth-of-type(2)').href = releaseRoot + 'download/' + version + '/SHA256SUMS.txt'
+  const win = platform === 'windows'
+  const [label, info] = {
+    windows: [
+      byLanguage('下载 Windows 安装版', 'Windows setup'),
+      byLanguage('x64 · 4.15 MB · 未签名预览版', 'x64 · 4.15 MB · Unsigned preview'),
+    ],
+    macos: [
+      byLanguage('选择 macOS 版本', 'Choose macOS build'),
+      byLanguage('Apple Silicon / Intel · 测试版', 'Apple Silicon / Intel · Test build'),
+    ],
+    linux: [
+      byLanguage('下载 Linux 版', 'Get Linux build'),
+      byLanguage('Ubuntu 24.04 x64 · 测试版', 'Ubuntu 24.04 x64 · Test build'),
+    ],
+    android: [
+      byLanguage('获取 Android 测试版', 'Get Android build'),
+      byLanguage('ARM64 · 调试版', 'ARM64 · Debug APK'),
+    ],
+    '': [byLanguage('选择下载版本', 'Choose a download'), 'Windows · macOS · Linux · Android'],
+  }[platform]
+  download.href = win ? windowsLink : '#start'
+  download.querySelector('span').textContent = label
+  download.querySelector('use').setAttribute('href', win ? '#windows' : '#down')
+  one('#platform-info').textContent = info
+  one('.hero .portable').hidden = !win
+}
+platforms.forEach((button) =>
+  button.addEventListener('click', () => {
+    platform = button.dataset.os
+    const url = new URL(location.href)
+    url.searchParams.set('os', platform)
+    url.hash = 'start'
+    history.replaceState(null, '', url)
+    showDownloads()
+  }),
+)
 function localize() {
   root.lang = english ? 'en' : 'zh-CN'
   document.title = english ? 'EaseShell · A lightweight SSH terminal and SFTP file manager' : titleZh
@@ -364,6 +433,7 @@ function localize() {
   aria.forEach(([el, zh, en]) => el.setAttribute('aria-label', byLanguage(zh, en)))
   one('#language').setAttribute('aria-label', byLanguage('Switch to English', '切换到中文'))
   one('#language span').textContent = byLanguage('EN', '中文')
+  showDownloads()
   one('#docs').href =
     'https://github.com/jihanuo/EaseShell/blob/main/' + byLanguage('README.zh-CN.md', 'README.md')
   showScene(desk, false)
@@ -372,7 +442,7 @@ function localize() {
   one('#clip-link').href = url
   if (movie.getAttribute('src') !== url) {
     movie.pause()
-    movie.poster = fileName('paste')
+    if (nearDemo) movie.poster = fileName('paste')
     const track = trackElement
     captions.textContent = ''
     track.track.mode = 'disabled'
@@ -380,7 +450,6 @@ function localize() {
     track.srclang = byLanguage('zh', 'en')
     track.label = byLanguage('简体中文', 'English')
     movie.src = url
-    movie.load()
     track.track.mode = 'hidden'
     selectStep(0)
     play.hidden = false
@@ -399,7 +468,9 @@ addEventListener('popstate', () => {
   const url = new URL(location.href)
   const wantEnglish = url.searchParams.get('lang') === 'en'
   const [scene, phoneView] = readChoices(url)
-  if (english !== wantEnglish || desk !== scene || handset !== phoneView) {
+  const os = suggestedPlatform(url)
+  if (english !== wantEnglish || desk !== scene || handset !== phoneView || os !== platform) {
+    platform = os
     english = wantEnglish
     desk = scene
     handset = phoneView

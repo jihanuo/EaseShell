@@ -18,7 +18,7 @@
 EaseShell keeps a terminal and a visual file manager on the same SSH connection. Copy files in Explorer, paste them into the terminal, confirm a folder and keep typing. Take the results back to your desktop by dragging them out. You can double-click a remote text file to edit it in place.
 
 **v0.3.0 · Windows x64 developer preview · 4.15 MB Setup · MIT**
-This build is unsigned. Try it on a test host first. Client downloads for macOS, Linux and Android are pending device validation.
+The Windows installer is unsigned. [Test builds](https://jihanuo.github.io/EaseShell/?lang=en#start) are available for Ubuntu 24.04 x64, macOS (Apple Silicon and Intel) and Android ARM64 (debug only). See [build notes and limitations](https://github.com/jihanuo/EaseShell/releases/tag/v0.3.0-platform.1).
 
 **New in v0.3.0** · Live host metrics, transfer recovery, workspace restore, optional local drafts and linked folder navigation. Right-click a host for jump connections and local forwarding. Search Ctrl+Shift+P for “Transfer host profiles” or tmux.
 
@@ -71,7 +71,7 @@ This build is unsigned. Try it on a test host first. Client downloads for macOS,
 
 ## Mobile preview
 
-Android uses a host list, a session switcher, large touch targets, a configurable key row and the system document picker. [See the phone experience](https://jihanuo.github.io/EaseShell/?lang=en#mobile). Device testing is still in progress.
+Tap a host for a terminal or its folder icon for files. Select files with a long press and use the system picker to upload or save them. [Preview the phone UI](https://jihanuo.github.io/EaseShell/?lang=en#mobile) or [get the Android ARM64 debug APK](https://jihanuo.github.io/EaseShell/?lang=en&os=android#start) for test devices. Hardware validation is pending.
 
 ## Preview limits
 
