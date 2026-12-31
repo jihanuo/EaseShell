@@ -119,6 +119,11 @@ impl Root {
         format!("{}/{}", self.path().trim_end_matches('/'), p)
     }
     async fn kind(&self, p: &str) -> Result<Option<Mark>> {
+        Ok(self.inspect(p).await?.map(|(kind, _)| kind))
+    }
+    // Keep size, file type and timestamp from the same non-following lookup.
+    // A cache hit then costs one LSTAT. A miss checks again after reading.
+    async fn inspect(&self, p: &str) -> Result<Option<(Mark, Option<u64>)>> {
         if !p.is_empty() {
             safe(p)?
         }
@@ -130,13 +135,18 @@ impl Root {
                     Err(e) => return Err(e.into()),
                 };
                 if special(&m) {
-                    Mark::Special
+                    (Mark::Special, None)
                 } else if m.is_dir() {
-                    Mark::Directory
+                    (Mark::Directory, None)
                 } else if m.is_file() {
-                    Mark::File(m.len(), [0; 32])
+                    let time = m
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .and_then(|d| d.as_nanos().try_into().ok());
+                    (Mark::File(m.len(), [0; 32]), time)
                 } else {
-                    Mark::Special
+                    (Mark::Special, None)
                 }
             }
             Self::Remote(s, root) => {
@@ -155,11 +165,14 @@ impl Root {
                     Err(e) => return Err(e.into()),
                 };
                 if m.file_type().is_dir() {
-                    Mark::Directory
+                    (Mark::Directory, None)
                 } else if m.file_type().is_file() {
-                    Mark::File(m.size.context("Missing size")?, [0; 32])
+                    (
+                        Mark::File(m.size.context("Missing size")?, [0; 32]),
+                        m.mtime.map(u64::from),
+                    )
                 } else {
-                    Mark::Special
+                    (Mark::Special, None)
                 }
             }
         }))
@@ -190,6 +203,10 @@ impl Root {
         let Some(Mark::File(size, _)) = m else {
             return Ok(m);
         };
+        Ok(Some(Mark::File(size, self.digest(p, size, stop).await?)))
+    }
+    async fn digest(&self, p: &str, size: u64, stop: &AtomicBool) -> Result<[u8; 32]> {
+        ensure!(!stop.load(Ordering::Relaxed), "Cancelled");
         let mut f = self.reader(p).await?;
         let mut hash = Sha256::new();
         let mut buf = vec![0; 65536];
@@ -204,7 +221,7 @@ impl Root {
             hash.update(&buf[..n])
         }
         ensure!(size == count, "File changed during scan");
-        Ok(Some(Mark::File(size, hash.finalize().into())))
+        Ok(hash.finalize().into())
     }
     pub async fn scan(
         &self,
@@ -215,21 +232,6 @@ impl Root {
     ) -> Result<Tree> {
         self.scan_cached(session, exclude, stop, progress, &mut Cache::new())
             .await
-    }
-    async fn modified(&self, p: &str) -> Result<Option<u64>> {
-        Ok(match self {
-            Self::Local(root) => fs::symlink_metadata(root.join(p))
-                .await?
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .and_then(|d| d.as_nanos().try_into().ok()),
-            Self::Remote(s, _) => s
-                .symlink_metadata(self.remote_path(p))
-                .await?
-                .mtime
-                .map(u64::from),
-        })
     }
     pub async fn scan_cached(
         &self,
@@ -340,29 +342,31 @@ impl Root {
                     format!("{dir}/{name}")
                 };
                 ensure!(!stop.load(Ordering::Relaxed), "Cancelled");
-                let mark = match self.kind(&p).await?.context("Entry disappeared")? {
+                let (kind, time) = self.inspect(&p).await?.context("Entry disappeared")?;
+                let mark = match kind {
                     Mark::File(n, _) => {
-                        let time = self.modified(&p).await?;
                         if let Some((_, _, digest)) = cache
                             .get(&p)
                             .filter(|(len, t, _)| *len == n && Some(*t) == time)
                         {
                             Mark::File(n, *digest)
                         } else {
-                            let mark = self.mark(&p, stop).await?.context("Entry disappeared")?;
-                            if let (Mark::File(len, digest), Some(t)) = (&mark, time) {
-                                ensure!(
-                                    *len == n && self.modified(&p).await? == time,
-                                    "File changed during scan"
-                                );
-                                cache.insert(p.clone(), (n, t, *digest));
-                            } else {
-                                cache.remove(&p);
+                            cache.remove(&p);
+                            let digest = self.digest(&p, n, stop).await?;
+                            ensure!(
+                                self.inspect(&p).await? == Some((kind, time)),
+                                "File changed during scan"
+                            );
+                            if let Some(t) = time {
+                                cache.insert(p.clone(), (n, t, digest));
                             }
-                            mark
+                            Mark::File(n, digest)
                         }
                     }
-                    other => other,
+                    other => {
+                        cache.remove(&p);
+                        other
+                    }
                 };
                 if mark == Mark::Directory {
                     stack.push(p.clone())

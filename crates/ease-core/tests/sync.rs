@@ -51,6 +51,21 @@ async fn opaque_handles_in_large_scan() -> Result<()> {
         assert_eq!(actual, expected);
         assert_eq!(cache.len(), 135);
     }
+
+    let changing = std::path::PathBuf::from(env::var("EASE_TMP")?).join("remote/scan-change");
+    fs::create_dir(&changing)?;
+    fs::write(changing.join("item.txt"), b"abc")?;
+    let remote = Root::remote(ssh.sftp().await?, "/scan-change".into()).await?;
+    let mut cache = Cache::new();
+    let err = remote
+        .scan_cached(Some(&ssh), &[], &stop, |_| {}, &mut cache)
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("File changed during scan"),
+        "{err}"
+    );
+    assert!(cache.is_empty());
     Ok(())
 }
 

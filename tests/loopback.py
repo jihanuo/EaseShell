@@ -21,13 +21,24 @@ async def main():
         def validate_public_key(self, user, key):
             return user == 'demo' and key == test_key.convert_to_public()
 
+    batch_requests = {'lstat': 0, 'open': 0}
+
     class TestFiles(asyncssh.SFTPServer):
         def open(self, path, pflags, attrs):
+            if path.startswith(b'/batch/item-'):
+                batch_requests['open'] += 1
             if (root / 'deny-child').is_file() and path.startswith(b'/restricted/'):
                 raise asyncssh.SFTPPermissionDenied('Test directory is read-only')
             return super().open(path, pflags, attrs)
 
         def lstat(self, path):
+            if path.startswith(b'/batch/item-'):
+                batch_requests['lstat'] += 1
+            if path == b'/scan-change/item.txt':
+                # Same size, but the server reports a different time after the read.
+                self.scan_change = getattr(self, 'scan_change', 0) + 1
+                return asyncssh.SFTPAttrs(permissions=stat.S_IFREG | 0o644, size=3,
+                                          atime=10, mtime=10 + self.scan_change)
             # Emulate link metadata even when Windows disallows creating symlinks.
             if path == b'/linked/alias' and (root / 'simulate-link').is_file():
                 return asyncssh.SFTPAttrs(permissions=stat.S_IFLNK | 0o777, size=1)
@@ -204,6 +215,8 @@ async def main():
                 result = proc.returncode
                 if result:
                     raise SystemExit(result)
+                if batch_requests['lstat']:
+                    print('Two scans of 135 files:', batch_requests, flush=True)
                 if env.get('EASE_LARGE') == '1':
                     def digest(path):
                         with path.open('rb') as f:
