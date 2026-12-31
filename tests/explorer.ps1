@@ -143,7 +143,19 @@ try {
     Write-Host 'Dragged from Explorer onto a remote folder in WebView2 and verified actual bytes'
     $null=[EaseWindowState]::ShowWindowAsync($eh,6)
     Start-Sleep -Seconds 1
-    $desktopRoot=[EaseGesture]::DesktopAt($tx,$ty)
+    # The hosted runner's console may cover the previous Explorer drop point.
+    # Only accept actual desktop windows and keep the drag's final hit test.
+    $desktopRoot=[IntPtr]::Zero
+    :searchDesktop for($x=$bounds.Right-32;$x -gt $bounds.Left+140;$x-=64){
+        for($y=$bounds.Bottom-48;$y -gt $bounds.Top+32;$y-=64){
+            try { $desktopRoot=[EaseGesture]::DesktopAt($x,$y) }
+            catch { continue }
+            $tx=$x
+            $ty=$y
+            break searchDesktop
+        }
+    }
+    if($desktopRoot -eq [IntPtr]::Zero){throw 'No clear point on the disposable test desktop'}
     $desk=[Environment]::GetFolderPath('DesktopDirectory')
     $deskName='data '+[guid]::NewGuid().ToString('N')+'.txt'
     if(!$desk -or (Test-Path -LiteralPath (Join-Path $desk $deskName))){throw 'Test desktop destination unavailable'}

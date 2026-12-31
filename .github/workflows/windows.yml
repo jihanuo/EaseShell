@@ -120,6 +120,7 @@ jobs:
         run: cargo test --locked -p easeshell --features custom-protocol isolated_clipboard -- --ignored --test-threads=1
       - run: python tests/loopback.py cargo test --locked -p ease-core --test loopback -- --include-ignored --test-threads=1
       - run: python tests/loopback.py cargo test --locked -p ease-core --test sync -- --ignored
+      - run: python tests/loopback.py cargo test --locked -p ease-core --test sync_faults -- --ignored
       - run: python tests/loopback.py cargo test --locked -p ease-core --test edit -- --ignored
       - run: python tests/loopback.py cargo test --locked -p ease-core --test resume --lib -- --ignored
       - name: Exercise Shell file promises and round-trip folders over SFTP
@@ -208,6 +209,7 @@ jobs:
       - run: python tests/loopback.py cargo test --locked -p ease-core --test loopback -- --include-ignored --test-threads=1
       - run: python tests/loopback.py cargo test --locked -p ease-core --test edit -- --ignored
       - run: python tests/loopback.py cargo test --locked -p ease-core --test sync -- --ignored
+      - run: python tests/loopback.py cargo test --locked -p ease-core --test sync_faults -- --ignored
       - run: python tests/loopback.py cargo test --locked -p ease-core --test resume --lib -- --ignored
       - name: Package native desktop preview
         if: github.event_name != 'pull_request' && inputs.suite != 'linux-files' && inputs.suite != 'managers'
