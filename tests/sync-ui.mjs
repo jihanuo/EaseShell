@@ -27,7 +27,9 @@ await desktop(
     await files()
     assert.equal(
       await page.evaluate(() =>
-        performance.getEntriesByType('resource').some((e) => e.name.includes('/sync/FolderSync.vue')),
+        performance
+          .getEntriesByType('resource')
+          .some((e) => /\/(FolderSync|RemoteEditor|RemotePicker|ImportHosts)\.vue/.test(e.name)),
       ),
       false,
     )
@@ -36,6 +38,25 @@ await desktop(
     const target = box.getByLabel('目标目录', { exact: true })
     const compareBtn = btn('比较差异', box)
     await original.waitFor()
+    const pathsBefore = await page.evaluate(() => window.paths.length)
+    assert.deepEqual(
+      await original.evaluate((el) =>
+        ['F5', 'r', 'p', 's', 'u'].map((key) => {
+          const e = new KeyboardEvent('keydown', {
+            key,
+            ctrlKey: key !== 'F5',
+            bubbles: true,
+            cancelable: true,
+          })
+          el.dispatchEvent(e)
+          return e.defaultPrevented
+        }),
+      ),
+      [true, true, true, true, true],
+    )
+    await press('Control+Shift+P')
+    assert.equal(await page.getByRole('combobox', { name: '搜索操作、标签或主机' }).count(), 0)
+    assert.equal(await page.evaluate(() => window.paths.length), pathsBefore)
     assert.equal(await original.inputValue(), '/home/demo')
     await box.getByLabel('目标', { exact: true }).selectOption('host')
     await target.fill('/home/demo/child')

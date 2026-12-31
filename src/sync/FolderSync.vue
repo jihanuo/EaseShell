@@ -347,7 +347,7 @@ async function run(apply: boolean) {
         : t('查看同步结果', 'View sync result')
     }}
   </button>
-  <dialog ref="dialog" aria-labelledby="sync-title" @cancel.prevent="close" @keydown.stop>
+  <dialog ref="dialog" aria-labelledby="sync-title" @cancel.prevent="close">
     <header>
       <FolderSync :size="18" />
       <strong id="sync-title">{{

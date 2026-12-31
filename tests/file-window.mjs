@@ -147,3 +147,27 @@ await desktop(
   },
   { hasTouch: true, isMobile: true, viewport: { width: 390, height: 820 } },
 )
+
+// Exercise the Mac shortcut mapping in Chromium. Native Finder validation is separate.
+await desktop(
+  async ({ page, files, row, crumb, press, dialog }) => {
+    await files()
+    await page.locator('.ks-nav').getByText('⌘ K', { exact: true }).first().waitFor()
+    await row('logs').click()
+    await press('Meta+ArrowDown')
+    await crumb('logs').waitFor()
+    await press('Meta+ArrowUp')
+    await crumb('logs').waitFor({ state: 'hidden' })
+    await row('配置文件.txt').click()
+    await press('Enter')
+    await dialog.getByLabel('新名称').waitFor()
+    await press('Escape')
+    assert.equal(await page.evaluate(() => window.changes.length), 0)
+    console.log('Mac modifier mapping in Chromium: open folder, parent, Return to rename and cancel passed')
+  },
+  () => {
+    Object.defineProperty(navigator, 'platform', { value: 'MacIntel' })
+    window.caps = { platform: 'macos', pasteRemoteIntoOs: false }
+    window.autoSuccess = true
+  },
+)

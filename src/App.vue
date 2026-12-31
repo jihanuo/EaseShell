@@ -4,7 +4,6 @@ import FileWindow from './FileWindow.vue'
 import { nextFileIndex, sortEntries, type RowWindow } from './fileRows'
 import type { PhonePage, PhoneTarget, PhoneSession } from './phone'
 import { inputHeight } from './phone'
-import RemotePicker from './RemotePicker.vue'
 import UploadDock from './UploadDock.vue'
 import {
   none,
@@ -32,10 +31,8 @@ import {
 } from './exchange'
 import type { TermAPI, TermAction, Integration } from './terminalTools'
 import CommandPalette, { type WorkspaceCommand } from './CommandPalette.vue'
-import RemoteEditor from './RemoteEditor.vue'
 import type { SyncStart } from './sync/review'
 import HostForm from './HostForm.vue'
-import ImportHosts from './ImportHosts.vue'
 import { desktopGuard } from './desktopGuard'
 import HostStatus from './HostStatus.vue'
 import { recordUnfinished, removeTransferRecord, unfinishedTransfers } from './transferHistory'
@@ -150,6 +147,9 @@ import {
   preferenceWriter,
 } from './settings'
 const Preferences = defineAsyncComponent(() => import('./Preferences.vue'))
+const ImportHosts = defineAsyncComponent(() => import('./ImportHosts.vue'))
+const RemotePicker = defineAsyncComponent(() => import('./RemotePicker.vue'))
+const RemoteEditor = defineAsyncComponent(() => import('./RemoteEditor.vue'))
 const SyncDialog = defineAsyncComponent(() => import('./sync/FolderSync.vue'))
 import { tr, message, countLabel, language, uiSize, terminalSize } from './i18n'
 import { available as nextRelease } from './updates'
@@ -558,7 +558,7 @@ async function syncFolder(view: View, path: string, term?: Tab, sourcePath = pat
   if (busy.value || modal.value || offline.has(view.id)) return
   if (!path) {
     action('path')
-    return tell('未收到匹配的终端目录，可按 Ctrl+L 输入路径')
+    return tell(tr('未收到匹配的终端目录，可按 {0} 输入路径', mac ? '⌘L' : 'Ctrl+L'))
   }
   const epoch = ++syncEpoch,
     tab = fileTab.value,
@@ -2149,7 +2149,7 @@ const commands = computed<WorkspaceCommand[]>(() => {
       })
     actions.push({
       title: tr('新建终端'),
-      detail: 'Ctrl Shift T',
+      detail: mac ? '⌘ Shift T' : 'Ctrl Shift T',
       icon: Terminal,
       run: () => open(t.h, false, true),
     })
@@ -2279,7 +2279,7 @@ function hostKeys(e: KeyboardEvent) {
     return
 
   const target = e.target as HTMLElement
-  if (e.keyCode === 229 || target?.closest('[role=menu],[role=dialog]')) return
+  if (e.keyCode === 229 || target?.closest('dialog[open],[role=menu],[role=dialog]')) return
   if (target?.closest('.ks-nav') && e.key === 'F5') {
     e.preventDefault()
     if (!e.repeat) refreshHosts()
@@ -4165,7 +4165,7 @@ onBeforeUnmount(() => {
         <button
           class="ico ks-palette"
           :disabled="busy"
-          :title="tr('命令面板') + '  Ctrl+Shift+P'"
+          :title="tr('命令面板') + (mac ? '  ⌘⇧P' : '  Ctrl+Shift+P')"
           :aria-label="tr('命令面板')"
           @click="palette = true"
         >
@@ -4195,7 +4195,7 @@ onBeforeUnmount(() => {
           spellcheck="false"
           :aria-activedescendant="searchResult ? 'match-' + searchResult.id : undefined"
           aria-controls="host-results"
-          :aria-label="tr('搜索主机')" /><kbd v-if="!sidebarQuery">Ctrl K</kbd
+          :aria-label="tr('搜索主机')" /><kbd v-if="!sidebarQuery">{{ mac ? '⌘ K' : 'Ctrl K' }}</kbd
         ><button v-else :aria-label="tr('清空主机搜索')" @click="sidebarQuery = ''"><X /></button
       ></label>
       <div class="ks-section">
@@ -4508,7 +4508,7 @@ onBeforeUnmount(() => {
             <Columns2 />{{ tr('打开工作区…') }}
           </button>
           <button class="launch-action" @click="focusSearch">
-            <Search />{{ tr('搜索全部主机') }}<kbd>Ctrl K</kbd>
+            <Search />{{ tr('搜索全部主机') }}<kbd>{{ mac ? '⌘ K' : 'Ctrl K' }}</kbd>
           </button>
         </div>
       </div>
@@ -4805,7 +4805,7 @@ onBeforeUnmount(() => {
             </div>
             <button
               class="ks-edit-path"
-              :title="tr('转到远程路径  Ctrl+L')"
+              :title="tr('转到远程路径') + (mac ? '  ⌘L' : '  Ctrl+L')"
               :aria-label="tr('转到路径')"
               @click="action('path')"
             >

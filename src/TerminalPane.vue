@@ -4,6 +4,7 @@ import { tr, message, countLabel, terminalSize } from './i18n'
 import { computed, ref, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { terminalScheme } from './terminalThemes'
 import { Terminal } from '@xterm/xterm'
+import '@xterm/xterm/css/xterm.css'
 import {
   logicalLines,
   picks,

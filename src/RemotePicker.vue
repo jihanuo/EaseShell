@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
+import { computed, markRaw, nextTick, ref, shallowRef, onMounted, onBeforeUnmount } from 'vue'
 import {
   DialogRoot,
   DialogPortal,
@@ -53,12 +53,14 @@ const pattern = ref(''),
   min = ref<number>(),
   max = ref<number>(),
   report = ref<Report>(),
-  selected = ref<Found>()
+  selected = shallowRef<Found>()
+const list = ref<HTMLElement>()
 const page = ref(0),
   size = 50
-const filtered = computed(() =>
-  entries.value.filter((v) => v.entry.name.toLowerCase().includes(filter.value.trim().toLowerCase())),
-)
+const filtered = computed(() => {
+  const query = filter.value.trim().toLowerCase()
+  return query ? entries.value.filter((v) => v.entry.name.toLowerCase().includes(query)) : entries.value
+})
 const results = computed(() => filtered.value.slice(page.value * size, (page.value + 1) * size))
 let ticket = 0
 let token = ''
@@ -74,9 +76,8 @@ function stop() {
 }
 function invalidate() {
   stop()
-  selected.value = undefined
+  switchPage(0)
   report.value = undefined
-  page.value = 0
   entries.value = []
   error.value = ''
 }
@@ -99,14 +100,19 @@ async function browse(candidate: string, select = '') {
       return await loadPath(join(p, rel.replace(/^\.\//, '')))
     }
     path.value = dir.value = p
-    entries.value = items.filter((e) => e.regular || e.dir).map((entry) => ({ dir: p, entry }))
+    entries.value = markRaw(items.filter((e) => e.regular || e.dir).map((entry) => ({ dir: p, entry })))
     filter.value = ''
     if (select) {
       selected.value = entries.value.find((v) => v.entry.name === select)
       if (!selected.value) {
         error.value = '未找到该文件'
         filter.value = select
-      } else page.value = Math.floor(entries.value.indexOf(selected.value) / size)
+      } else {
+        page.value = Math.floor(entries.value.indexOf(selected.value) / size)
+        await nextTick()
+        if (seq === ticket)
+          list.value?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' })
+      }
     }
   } catch {
     if (seq === ticket) {
@@ -164,9 +170,10 @@ function activate(item: Found) {
   if (item.entry.dir && !props.deep) void browse(join(item.dir, item.entry.name))
   else pick(item, props.locate || !!props.deep)
 }
-function filterChanged() {
-  page.value = 0
+function switchPage(index: number) {
+  page.value = index
   selected.value = undefined
+  if (list.value) list.value.scrollTop = 0
 }
 function parent() {
   const i = dir.value.lastIndexOf('/')
@@ -227,7 +234,7 @@ onBeforeUnmount(stop)
             <CornerDownLeft />
           </button>
         </div>
-        <form v-if="deep" class="picker-tools" @submit.prevent="search">
+        <form v-if="deep" class="picker-tools" @input="invalidate" @submit.prevent="search">
           <input
             v-model="pattern"
             :aria-label="tr('名称模式')"
@@ -262,11 +269,11 @@ onBeforeUnmount(stop)
             v-model="filter"
             :aria-label="tr('筛选文件')"
             :placeholder="tr('筛选文件')"
-            @input="filterChanged"
-            @keydown.enter="!$event.isComposing && results.length === 1 && activate(results[0])"
+            @input="switchPage(0)"
+            @keydown.enter="!$event.isComposing && !loading && filtered.length === 1 && activate(filtered[0])"
           />
         </div>
-        <div class="pick-list">
+        <div ref="list" class="pick-list">
           <button
             v-for="v in results"
             :key="join(v.dir, v.entry.name)"
@@ -304,8 +311,12 @@ onBeforeUnmount(stop)
         <footer>
           <small>{{ countLabel('项', filtered.length) }}</small>
           <template v-if="filtered.length > size"
-            ><button class="ks-btn" :disabled="!page" @click="page--">{{ tr('上一页') }}</button
-            ><button class="ks-btn" :disabled="(page + 1) * size >= filtered.length" @click="page++">
+            ><button class="ks-btn" :disabled="!page" @click="switchPage(page - 1)">{{ tr('上一页') }}</button
+            ><button
+              class="ks-btn"
+              :disabled="(page + 1) * size >= filtered.length"
+              @click="switchPage(page + 1)"
+            >
               {{ tr('下一页') }}
             </button></template
           >

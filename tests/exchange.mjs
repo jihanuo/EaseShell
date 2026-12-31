@@ -2,7 +2,7 @@ import { createServer } from 'vite'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 
-const server = await createServer({ server: { host: '127.0.0.1', port: 0, open: false, watch: null } })
+const server = await createServer({ mode: 'test' })
 let browser
 try {
   await server.listen()

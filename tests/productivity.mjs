@@ -99,8 +99,37 @@ await desktop(
     await focus()
     assert.equal(await input(), 'typed text')
     await command('快速选取')
+    await page.evaluate(() => {
+      window.fixtureTree = {
+        '/work': Array.from({ length: 51 }, (_, i) => ({
+          name: i === 49 ? '配置文件.txt' : 'sample-' + i + '.txt',
+          size: 42,
+          dir: false,
+          regular: true,
+          mode: '-rw-r--r--',
+          modified: 1700000000,
+        })),
+      }
+    })
     await quick.locator('div').filter({ hasText: '配置文件.txt' }).getByLabel('下载到…').click()
-    await page.locator('.pick-list [aria-pressed=true]').waitFor()
+    const chosen = dialog.locator('.pick-list [aria-pressed=true]')
+    await chosen.waitFor()
+    assert.ok(
+      await chosen.evaluate((el) => {
+        const bounds = el.parentElement.getBoundingClientRect()
+        const row = el.getBoundingClientRect()
+        return row.top >= bounds.top && row.bottom <= bounds.bottom
+      }),
+    )
+    await click('下一页', dialog)
+    await dialog.getByText('sample-50.txt').waitFor()
+    assert.equal(await chosen.count(), 0)
+    assert.ok(await dialog.getByRole('button', { name: '下载到…' }).isDisabled())
+    const filter = dialog.getByLabel('筛选文件')
+    await filter.press('Enter')
+    assert.equal(await dialog.locator('.pick-list button').count(), 1)
+    await filter.fill('配置')
+    await dialog.getByText('配置文件.txt', { exact: true }).click()
     await click('下载到…', dialog)
     await click('下载', dialog)
     await page.waitForFunction(() => window.historyOfRequests.length === 1)

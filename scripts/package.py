@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tomllib
@@ -19,8 +20,11 @@ def digest(data):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-build", action="store_true", help="Use an already-built release")
-    parser.add_argument("--preview", action="store_true", help="Keep the local preview separate from signed artifacts")
+    parser.add_argument("--preview", nargs="?", const="monitor-dev", metavar="LABEL",
+                        help="Place a named local preview and its checksum outside release artifacts")
     opts = parser.parse_args()
+    if opts.preview is not None and not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", opts.preview):
+        parser.error("Preview labels use lowercase letters, numbers and hyphens")
     os.chdir(Path(__file__).resolve().parent.parent)
     version = json.loads(Path("package.json").read_bytes())["version"]
     if (json.loads(Path("src-tauri/tauri.conf.json").read_bytes())["version"] != version or
@@ -67,7 +71,10 @@ def main():
     out = Path("artifacts")
     if opts.preview:
         out = out / "preview"
-        version += "-monitor-dev"
+        # Preserve the original --preview archive layout for existing monitor builds.
+        if opts.preview != "monitor-dev":
+            out = out / f"build-{opts.preview}"
+        version += "-" + opts.preview
         out.mkdir(parents=True, exist_ok=True)
     out.mkdir(exist_ok=True)
     zip_path = out / f"EaseShell-v{version}-windows-x64.zip"

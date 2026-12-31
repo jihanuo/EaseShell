@@ -70,7 +70,7 @@ const pasteHint = mod + 'V'
 const rows = computed(() => {
   const one = props.items.length === 1 && props.items[0]
   const actions = {
-    open: ['打开', FolderOpen, 'Enter'],
+    open: ['打开', FolderOpen, mac ? '⌘↓' : 'Enter'],
     editor: ['编辑文件', Pencil],
     download: [props.items.length > 1 ? '下载所选项…' : '下载到…', ArrowDownToLine],
     after: ['下载后复制…', ClipboardPaste],
