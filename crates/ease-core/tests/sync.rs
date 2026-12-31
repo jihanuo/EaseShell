@@ -1,6 +1,59 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use ease_core::{sync::*, Session, Transfer};
-use std::{env, fs, sync::atomic::AtomicBool};
+use std::{
+    env, fs,
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+};
+
+#[tokio::test]
+#[ignore = "tests/loopback.py"]
+async fn opaque_handles_in_large_scan() -> Result<()> {
+    // AsyncSSH assigns four-byte handles. File and directory handles on their
+    // respective channels cross 0x80 here, which is not valid UTF-8 on its own.
+    let base = std::path::PathBuf::from(env::var("EASE_TMP")?).join("remote/batch");
+    fs::create_dir(&base)?;
+    for i in 0..135 {
+        fs::write(base.join(format!("item-{i}.txt")), format!("content {i}"))?;
+        fs::create_dir(base.join(format!("folder-{i}")))?;
+    }
+    let ssh = Session::login(
+        "127.0.0.1",
+        env::var("EASE_PORT")?.parse()?,
+        "demo",
+        env::var("EASE_FP")?,
+        env::var("EASE_PASSWORD")?,
+        None,
+    )
+    .await?;
+    let stop = AtomicBool::new(false);
+    let local = Root::Local(base);
+    let expected = local.scan(None, &[], &stop, |_| {}).await?;
+    assert_eq!(expected.len(), 270);
+    let remote = Root::remote(ssh.sftp().await?, "/batch".into()).await?;
+    let mut cache = Cache::new();
+    for round in 1..=2 {
+        let seen = AtomicUsize::new(0);
+        let actual = remote
+            .scan_cached(
+                Some(&ssh),
+                &[],
+                &stop,
+                |n| seen.store(n, Ordering::Relaxed),
+                &mut cache,
+            )
+            .await
+            .with_context(|| {
+                format!(
+                    "scan {round} after {} entries",
+                    seen.load(Ordering::Relaxed)
+                )
+            })?;
+        assert_eq!(actual, expected);
+        assert_eq!(cache.len(), 135);
+    }
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "tests/loopback.py"]
 async fn sync_three_routes() -> Result<()> {
