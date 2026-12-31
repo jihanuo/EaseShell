@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import FileMenu from './FileMenu.vue'
 import FileWindow from './FileWindow.vue'
-import { nextFileIndex, sortEntries, type RowWindow } from './fileRows'
+import { fileStats, nextFileIndex, sortEntries, type RowWindow } from './fileRows'
 import type { PhonePage, PhoneTarget, PhoneSession } from './phone'
 import { inputHeight } from './phone'
 import UploadDock from './UploadDock.vue'
@@ -1270,7 +1270,7 @@ const panels = computed(() =>
     const selected = panel.view.selected
     const selectedNames = new Set(selected)
     const chosen = selectedNames.size ? panel.view.entries.filter((e) => selectedNames.has(e.name)) : []
-    return { ...panel, selected, selectedNames, chosen }
+    return { ...panel, selected, selectedNames, chosen, selectionLabel: fileSummary(fileStats(chosen), true) }
   }),
 )
 watch(diffOnly, (only) => {
@@ -3103,7 +3103,21 @@ async function choose(kind: string, external = false, copyAfter = false) {
 const planned = computed(() => (flow.value ? planItems(flow.value, skipExisting.value) : []))
 const capacity = ref<number | null>(),
   checkingSpace = ref(false)
-const knownSize = computed(() => planned.value.reduce((sum, x) => sum + (x.dir ? 0 : x.size || 0), 0))
+const plannedStats = computed(() => fileStats(planned.value))
+function fileSummary(stats: ReturnType<typeof fileStats>, selection = false) {
+  const { count, folders, unknown, skipped, bytes } = stats
+  const parts: string[] = []
+  if (count || !skipped) {
+    const quantity = countLabel(count > 0 && folders === count ? '文件夹' : '项', count)
+    parts.push(selection ? tr('已选 {0}', quantity) : quantity)
+    if (!unknown && count > folders) {
+      const size = displaySize(bytes)
+      parts.push(folders ? tr('文件合计 {0}', size) : size)
+    }
+  }
+  if (skipped) parts.push(tr('跳过 {0}', countLabel('项', skipped)))
+  return parts.join(' · ')
+}
 async function checkSpace() {
   const f = flow.value
   if (!f?.up || checkingSpace.value) return
@@ -4682,7 +4696,8 @@ onBeforeUnmount(() => {
       />
       <div
         v-for="(
-          { view: host, segments, rows, counts, selected, selectedNames, chosen, sort, asc }, i
+          { view: host, segments, rows, counts, selected, selectedNames, chosen, selectionLabel, sort, asc },
+          i
         ) in android ? [] : panels"
         :key="active + '-' + i + '-' + (fileTab?.h === host ? 'main' : 'aux')"
         class="ks-view ks-file-pane"
@@ -5076,11 +5091,7 @@ onBeforeUnmount(() => {
             {{ queue[0].host }} · {{ message(queue[0].state) }} {{ queue[0].progress }}%
           </button>
           <div v-if="selected.length" class="m4-selection">
-            <span
-              >{{ tr('已选 {0} 项', selected.length) }} ·
-              {{ format(chosen.reduce((a, b) => a + (b.dir ? 0 : b.size || 0), 0)) }}
-              {{ chosen.some((e) => e.dir) ? tr('（不含目录）') : '' }}</span
-            >
+            <span>{{ selectionLabel }}</span>
             <button :aria-label="tr('复制路径')" :title="tr('复制路径')" @click="action('copy')">
               <Copy /><span>{{ tr('复制路径') }}</span></button
             ><button :aria-label="tr('取消选择')" :title="tr('取消选择')" @click="resetFileSelection(host)">
@@ -5474,9 +5485,7 @@ onBeforeUnmount(() => {
                   {{ selected.length ? join(host.path, selected[0]) : host.path }}
                 </div>
                 <p v-if="!selected.length">
-                  {{ endpoint(host) }} · {{ countLabel('项', host.entries.length) }} ·
-                  {{ format(host.entries.reduce((n, e) => n + (e.regular && !e.dir ? e.size || 0 : 0), 0)) }}
-                  {{ tr('（不含目录）') }}
+                  {{ endpoint(host) }} · {{ fileSummary(fileStats(host.entries)) }}
                 </p>
                 <p v-for="e in rows.filter((e) => selected.includes(e.name))" :key="e.name">
                   {{ e.mode }} · {{ displaySize(e.dir ? null : e.size) }} · {{ displayTime(e) }}
@@ -5502,17 +5511,13 @@ onBeforeUnmount(() => {
                     {{ checkingSpace ? '…' : tr('检查可用空间') }}
                   </button>
                   <span v-if="capacity === null">{{ tr('服务器未提供容量') }}</span>
-                  <span v-else-if="capacity != null" :class="{ low: capacity < knownSize }"
-                    >{{ capacity < knownSize ? tr('可用空间不足') : tr('可用空间') }} ·
+                  <span v-else-if="capacity != null" :class="{ low: capacity < plannedStats.bytes }"
+                    >{{ capacity < plannedStats.bytes ? tr('可用空间不足') : tr('可用空间') }} ·
                     {{ format(capacity) }}</span
                   >
                 </div>
                 <div class="m4-summary">
-                  <b
-                    >{{ countLabel('项', planned.length) }} ·
-                    {{ format(planned.reduce((a, x) => a + (x.dir ? 0 : x.size || 0), 0)) }}
-                    {{ planned.some((x) => x.dir) ? tr('（不含目录）') : '' }}</b
-                  >
+                  <b aria-live="polite">{{ fileSummary(plannedStats) }}</b>
                   <label
                     >{{ tr('同名文件') }}
                     <select v-model="skipExisting">

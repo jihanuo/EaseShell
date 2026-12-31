@@ -33,6 +33,7 @@ await desktop(async ({ page, click, press, dialog, row, menu, crumb }) => {
   await box.focus()
   await press('ArrowDown')
   await selected('archive').waitFor()
+  assert.equal(await page.locator('.m4-selection > span').innerText(), '已选 1 个文件夹')
   await press('ArrowDown')
   await selected(first).waitFor()
   await press('Shift+ArrowDown')

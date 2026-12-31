@@ -150,6 +150,7 @@ try {
   await page.locator('[data-file="配置文件.txt"]').click()
   await click('下载')
   await page.locator('.m4-summary select').selectOption({ label: '跳过' })
+  assert.equal(await page.locator('.m4-summary b').innerText(), '跳过 1 项')
   await dialogButton('下载')
   assert.equal(await page.evaluate(() => window.historyOfRequests.length), 2)
   await click('下载')
@@ -167,6 +168,7 @@ try {
     const row = page.locator('[data-file="配置文件.txt"]')
     await row.click()
     await page.locator('[data-file="logs"]').click({ modifiers: ['Control'] })
+    await page.locator('.m4-selection').getByText('已选 2 项 · 文件合计 42 B').waitFor()
     const rect = await row.boundingBox()
     for (const cancel of [true, false]) {
       await page.mouse.move(rect.x + 40, rect.y + 12)

@@ -119,6 +119,8 @@ const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageS
 const outsideFilter = computed(() => {
   if (filtered.value === rows.value) return 0
   const ids = selected.value.ids
+  if (filter.value === 'selected') return ids.size - filtered.value.length
+  if (!ids.size) return 0
   let outside = ids.size
   for (const r of filtered.value) if (ids.has(r.index)) outside--
   return outside
@@ -129,16 +131,21 @@ function reviewSelected() {
 }
 const visible = computed(() => filtered.value.slice(page.value * pageSize, (page.value + 1) * pageSize))
 const canIsolate = computed(
-  () => filter.value !== 'selected' && !!(filter.value || query.value.trim()) && filtered.value.some(allowed),
+  () =>
+    !!(query.value.trim() || (filter.value && filter.value !== 'selected')) && filtered.value.some(allowed),
 )
 const canRun = computed(
   () =>
     valid.value &&
     !!token.value &&
+    !outsideFilter.value &&
     selected.value.ids.size > 0 &&
     (!selected.value.replacements || confirmReplace.value),
 )
-watch([filter, query], () => (page.value = 0))
+watch([filter, query], () => {
+  page.value = 0
+  if (outsideFilter.value) confirmReplace.value = false
+})
 watch(pages, (n) => (page.value = Math.min(page.value, n - 1)))
 watch([page, filter, query], () => list.value?.scrollTo(0, 0), { flush: 'post' })
 function selectOne(r: Row, checked: boolean) {
@@ -511,15 +518,15 @@ async function run(apply: boolean) {
               <ChevronRight />
             </button>
           </div>
-          <button v-if="outsideFilter" class="outside" @click="reviewSelected">
-            {{ t('另有 ' + outsideFilter + ' 项已选', '+' + outsideFilter + ' selected outside filter') }}
-          </button>
+          <span v-if="outsideFilter" class="outside" role="status">
+            {{ t('筛选外已选 ' + outsideFilter + ' 项', outsideFilter + ' selected outside filter') }}
+          </span>
           <span class="amount"
             >{{ t('已选', 'Selected') }} {{ countLabel('项', selected.ids.size) }} ·
             {{ displaySize(selected.bytes) }}</span
           >
         </div>
-        <label v-if="selected.replacements" class="line confirm">
+        <label v-if="selected.replacements && !outsideFilter" class="line confirm">
           <input type="checkbox" v-model="confirmReplace" />
           {{ t('确认替换或恢复目标文件', 'Confirm replacements or restores') }} · {{ selected.replacements }}
         </label>
@@ -542,7 +549,10 @@ async function run(apply: boolean) {
           <button :disabled="!valid" :class="{ primary: !rows.length }" @click="run(false)">
             {{ t('比较差异', 'Compare') }}
           </button>
-          <button v-if="rows.length" class="primary" :disabled="!canRun" @click="run(true)">
+          <button v-if="outsideFilter" class="primary" @click="reviewSelected">
+            {{ t('查看全部已选', 'Review selection') }} · {{ selected.ids.size }}
+          </button>
+          <button v-else-if="rows.length" class="primary" :disabled="!canRun" @click="run(true)">
             {{ t('同步所选', 'Sync selected') }} · {{ selected.ids.size }}
           </button>
         </template>

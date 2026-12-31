@@ -1,6 +1,24 @@
 import { shortcut, confirmPaste, preview, decodeFrame, inputQueue, touchInput } from '../src/terminal.ts'
 import test from 'node:test'
-import { fileWindow, nextFileIndex, sortEntries } from '../src/fileRows.ts'
+import { fileStats, fileWindow, nextFileIndex, sortEntries } from '../src/fileRows.ts'
+test('file totals distinguish unknown sizes and folders and exclude skipped transfers', () => {
+  const batch = [
+    { dir: true, size: 4096 },
+    { dir: false, size: null },
+    { dir: false, size: 1200, skipped: true },
+    { dir: false, size: 214 },
+    { dir: true, size: null, skipped: true },
+    { dir: false, regular: false, size: 1024 },
+  ]
+  assert.deepEqual(fileStats(batch), { count: 4, folders: 1, skipped: 2, bytes: 214, unknown: 2 })
+  assert.deepEqual(fileStats([{ dir: false, size: 0 }]), {
+    count: 1,
+    folders: 0,
+    skipped: 0,
+    bytes: 0,
+    unknown: 0,
+  })
+})
 test('file rows stay bounded and cover visible entries at fractional line heights', () => {
   assert.deepEqual(fileWindow(0, 0, 480, 36), { start: 0, end: 0 })
   assert.deepEqual(fileWindow(80, 100, 480, 36), { start: 0, end: 80 })

@@ -5,6 +5,23 @@ export type RowWindow = {
   pageLength: () => number
 }
 
+type Listed = Pick<Entry, 'dir' | 'size'> & { skipped?: boolean; regular?: boolean }
+
+// SFTP only reports the directory entry, not the total size of its descendants.
+export function fileStats(items: Listed[]) {
+  let folders = 0,
+    skipped = 0,
+    bytes = 0,
+    unknown = 0
+  for (const item of items) {
+    if (item.skipped) skipped++
+    else if (item.dir) folders++
+    else if (item.regular === false || item.size == null) unknown++
+    else bytes += item.size
+  }
+  return { count: items.length - skipped, folders, skipped, bytes, unknown }
+}
+
 // Use fixed row heights from the active theme, including fractional font sizes.
 export function fileWindow(count: number, top: number, height: number, line: number) {
   if (count <= 80) return { start: 0, end: count }
